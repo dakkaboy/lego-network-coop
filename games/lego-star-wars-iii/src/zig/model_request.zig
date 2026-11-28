@@ -21,13 +21,17 @@ fn vindiHiddenMotionAction(action: u32) bool {
 }
 fn blueShadowDroidMotion(level: i32, host: *const p.SyncModelInput, local: *const p.SyncModelInput) bool {
     if (level == 70) {
-        // The swamp producer has already replayed the native stationary branch.
-        return host.character == 321 and local.character == 321 and
-            (((host.context.action == 0xffff or host.context.action == 10) and local.context.action == 22) or
-                (host.input_mode == 1 and local.input_mode == 1 and
-                    ((host.context.action == 0xffff and local.context.action == 92) or
-                        (host.context.action == 92 and local.context.action == 0xffff))) or
-                (host.input_mode == 3 and local.input_mode == 3 and host.context.action == 0 and local.context.action == 0xffff));
+        if (host.character != local.character) return false;
+        const a = host.context.action;
+        const b = local.context.action;
+        // Both swamp droid types can submit this mode-1 request during the landing transition.
+        if ((host.character == 321 or host.character == 333) and host.input_mode == 1 and local.input_mode == 1 and
+            ((a == 0xffff and b == 92) or (a == 92 and b == 0xffff))) return true;
+
+        // The B1 producer has already replayed the native stationary branch.
+        return host.character == 321 and
+            (((a == 0xffff or a == 10) and b == 22) or
+                (host.input_mode == 3 and local.input_mode == 3 and a == 0 and b == 0xffff));
     }
     if (level != 71 and level != 73 and level != 74) return false;
     if (level == 73 and host.character == 337 and local.character == 337) return host.context.action == 0xffff and local.context.action == 10;

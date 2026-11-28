@@ -222,13 +222,13 @@ fn run() Snapshot {
             24...28, 33...35, 39...49, 53, 54 => 73,
             29, 32, 37, 50 => 71,
             31 => 74,
-            36, 38, 51, 52, 55 => 70,
+            36, 38, 51, 52, 55, 56 => 70,
             else => 64,
         };
         put(actor + 0x4c, 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
             24...27, 33, 34, 43, 45, 53, 54 => 201,
-            35, 37, 40, 42, 47...49 => 333,
+            35, 37, 40, 42, 47...49, 56 => 333,
             46 => 337,
             else => 321,
         });
@@ -289,7 +289,7 @@ fn run() Snapshot {
             43 => 11,
             44 => 114,
             45 => 20,
-            51 => 92,
+            51, 56 => 92,
             36, 38 => 22,
             else => 0x29,
         });
@@ -544,6 +544,10 @@ pub fn main() void {
     mode = 51;
     const swamp_landing = run();
     check(@src(), swamp_landing.finish != 0 and swamp_landing.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 92);
+    mode = 56;
+    const swamp_b2_landing = run();
+    check(@src(), swamp_b2_landing.finish != 0 and swamp_b2_landing.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 92);
     mode = 52;
     const swamp_host_landing = run();
