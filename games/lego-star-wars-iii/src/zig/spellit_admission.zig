@@ -45,7 +45,23 @@ fn missingManagerStage(op: *const s.Lease, actor: usize, stage: u32, clock: u32)
     if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.payload.character_motion.clock != clock) return false;
     const character = s.read(u16, actor + 0xdc0);
     if (cursor == frame.fire_task_gate_count) {
-        if (cursor < 2 or previous.character != character or actor != s.read(usize, 0xfb4944)) return false;
+        if (cursor < 2 or previous.character != character) return false;
+        const first_player = s.read(usize, 0xfb4940);
+        const second_player = s.read(usize, 0xfb4944);
+        if (frame.level == 74 and character == 188 and actor == first_player and cursor >= 4 and
+            s.valid(second_player, 0x1440) and s.read(u16, second_player + 0xdc0) == 181 and
+            s.read(f32, actor + 0x24) < -7 and s.read(f32, actor + 0x2c) > 13)
+        {
+            const anakin = &frame.fire_task_gates[cursor - 4];
+            if (anakin.kind != p.SYNC_ACTOR_CHARACTER_MOTION or anakin.character != 184 or
+                anakin.payload.character_motion.clock != clock or anakin.slot == previous.slot) return false;
+            for (frame.fire_task_gates[cursor - 3 .. cursor - 1], 4..) |entry, part| {
+                if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != part or entry.action != 0 or entry.value != 0 or
+                    entry.slot != anakin.slot or entry.generation != anakin.generation or entry.payload.state.repeat != clock) return false;
+            }
+            return s.entities_resolve_reference(&s.reference(previous)) == actor and s.live(op);
+        }
+        if (actor != second_player) return false;
         const query = &frame.fire_task_gates[cursor - 2];
         if (frame.level == 71) {
             // The corridor panel can leave a trailing manager check on Rex after the door has opened.
@@ -58,7 +74,6 @@ fn missingManagerStage(op: *const s.Lease, actor: usize, stage: u32, clock: u32)
         if (query.kind != p.SYNC_ACTOR_SPELLIT_QUERY or query.character != 199 or query.payload.state.repeat != clock or query.slot == previous.slot) return false;
         const padme = s.reference(previous);
         const jar_jar = s.reference(query);
-        const first_player = s.read(usize, 0xfb4940);
         // In the bomb room the host may finish the tick with Padme's motion after Jar Jar's query.
         return first_player != 0 and s.entities_resolve_reference(&padme) == actor and
             s.entities_resolve_reference(&jar_jar) == first_player and s.live(op);

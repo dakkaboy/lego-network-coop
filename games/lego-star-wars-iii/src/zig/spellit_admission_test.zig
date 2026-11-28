@@ -128,6 +128,7 @@ pub fn main() void {
     finish();
     corridorPanelEndOfFrame(frame, actor);
     bombRoomEndOfFrame(frame, actor);
+    gardenEndOfFrame(frame, actor);
     bombRoomBeforeObiWan(frame, actor);
     frame.level = 0;
     win.store(i16, actor + 0xdc0, 184);
@@ -296,6 +297,49 @@ fn bombRoomEndOfFrame(frame: *p.SyncFrame, padme: usize) void {
         check(@src(), s.fire_task_cursor == 2);
         finish();
         win.store(usize, 0xfb4944, padme);
+    }
+}
+
+fn gardenEndOfFrame(frame: *p.SyncFrame, padme: usize) void {
+    const obi_wan = @intFromPtr(&actors[1]);
+    win.store(i16, padme + 0xdc0, 188);
+    win.store(i16, obi_wan + 0xdc0, 181);
+    win.store(f32, padme + 0x24, -9.58);
+    win.store(f32, padme + 0x2c, 18.61);
+    win.store(usize, 0xfb4940, padme);
+    win.store(usize, 0xfb4944, obi_wan);
+    defer win.store(usize, 0xfb4940, 0);
+    defer win.store(usize, 0xfb4944, padme);
+    frame.level = 74;
+    for (0..2) |scenario| {
+        begin(frame, false);
+        frame.fire_task_gate_count = 4;
+        frame.fire_task_gates[0..4].* = std.mem.zeroes([4]p.SyncFireTaskGate);
+        const first = &frame.fire_task_gates[0];
+        first.kind = p.SYNC_ACTOR_CHARACTER_MOTION;
+        first.slot = 9;
+        first.generation = 11;
+        first.character = 184;
+        first.payload.character_motion.clock = 51;
+        for (frame.fire_task_gates[1..3], 4..) |*entry, part| {
+            entry.kind = p.SYNC_ACTOR_SPELLIT_ADMISSION;
+            entry.flags = @intCast(part);
+            entry.slot = first.slot;
+            entry.generation = first.generation;
+            entry.payload.state.repeat = 51;
+        }
+        frame.fire_task_gates[2].value = @intCast(scenario);
+        const last = &frame.fire_task_gates[3];
+        last.kind = p.SYNC_ACTOR_CHARACTER_MOTION;
+        last.slot = 7;
+        last.generation = 19;
+        last.character = 188;
+        last.payload.character_motion.clock = 51;
+        s.fire_task_cursor = 4;
+        _ = call(padme, 0, 4, 1);
+        if (scenario == 0) check(@src(), call(padme, 0, 5, 1) == 0);
+        check(@src(), fault == @as(c_int, if (scenario == 0) 0 else 14) and s.fire_task_cursor == 4);
+        finish();
     }
 }
 
