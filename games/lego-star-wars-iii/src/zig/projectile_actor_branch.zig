@@ -86,8 +86,10 @@ pub export fn projectile_hit_action(actor: usize, action_flags: u32) u32 {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
     var lease: s.Lease = undefined;
-    if (!s.ready(&lease) or s.journal.frame.?.level != 73 or combat_damage_native_caller() != 0x81f27f or
-        !s.valid(actor, 0x1440) or s.read(i16, actor + 0xdc0) != 184) return native_mask;
+    if (!s.ready(&lease) or combat_damage_native_caller() != 0x81f27f or !s.valid(actor, 0x1440)) return native_mask;
+    const level = s.journal.frame.?.level;
+    const character = s.read(i16, actor + 0xdc0);
+    if (!((level == 73 and character == 184) or (level == 71 and character == 156))) return native_mask;
     const source = combat_damage_source_id();
     if (source == 0) return native_mask;
     // A matching impact can arrive during a different animation on the guest.

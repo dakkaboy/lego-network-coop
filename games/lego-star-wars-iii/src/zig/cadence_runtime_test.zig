@@ -1399,14 +1399,14 @@ export fn combat_damage_source_id() u32 {
     return contact_shot;
 }
 
-fn blueShadowProjectileAction() void {
+fn blueShadowProjectileAction(level: i32, character: u16) void {
     const hit_action = @import("projectile_actor_branch.zig").projectile_hit_action;
     mode = 58;
     setup();
-    frame.level = 73;
+    frame.level = level;
     frame.sequence = 2102;
     put(0xfb4b6c, 2104);
-    win.store(u16, actor + 0xdc0, 184);
+    win.store(u16, actor + 0xdc0, character);
     contact_shot = 125;
     defer contact_shot = 0;
     var token = std.mem.zeroes(Token);
@@ -2591,7 +2591,8 @@ pub fn main() void {
     geonosisVehicleDeath();
     hiddenEnemyForceEligibility();
     blueShadowContactDecisions();
-    blueShadowProjectileAction();
+    blueShadowProjectileAction(73, 184);
+    blueShadowProjectileAction(71, 156);
     blueShadowPlayerProjectileContact(71, 156, 3432);
     blueShadowPlayerProjectileContact(74, 188, 1268);
     blueShadowVindiSupport(321);
