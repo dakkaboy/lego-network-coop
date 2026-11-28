@@ -219,7 +219,7 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             20 => 63,
-            24...28, 33...35, 39...49, 53, 54 => 73,
+            24...28, 33...35, 39...49, 53, 54, 59 => 73,
             29, 32, 37, 50, 58 => 71,
             31 => 74,
             36, 38, 51, 52, 55, 56, 57 => 70,
@@ -227,7 +227,7 @@ fn run() Snapshot {
         };
         put(actor + 0x4c, 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
-            24...27, 33, 34, 43, 45, 53, 54 => 201,
+            24...27, 33, 34, 43, 45, 53, 54, 59 => 201,
             35, 37, 40, 42, 47...49, 56 => 333,
             46, 57 => 337,
             else => 321,
@@ -237,7 +237,7 @@ fn run() Snapshot {
             34, 38, 41 => 10,
             44, 58 => 1,
             25, 52 => 92,
-            53 => 11,
+            53, 59 => 11,
             55 => 0,
             29 => 114,
             32 => 13,
@@ -250,7 +250,7 @@ fn run() Snapshot {
     }
     if (mode == 41) put(provider + 0xb0, 4);
     if (mode == 55) put(provider + 0xb0, 3);
-    if (mode == 58) put(provider + 0xb0, 1);
+    if (mode == 58 or mode == 59) put(provider + 0xb0, 1);
     enter(&b);
     source();
     if (mode == 10) source();
@@ -289,7 +289,7 @@ fn run() Snapshot {
             42 => 102,
             43 => 11,
             44 => 114,
-            45 => 20,
+            45, 59 => 20,
             51, 56 => 92,
             36, 38, 57 => 22,
             else => 0x29,
@@ -511,6 +511,10 @@ pub fn main() void {
     const lab_vindi_walk = run();
     check(@src(), lab_vindi_walk.finish != 0 and lab_vindi_walk.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 29);
+    mode = 59;
+    const lab_vindi_walk_reaction = run();
+    check(@src(), lab_vindi_walk_reaction.finish != 0 and lab_vindi_walk_reaction.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 20);
     mode = 54;
     const lab_vindi_idle = run();
     check(@src(), lab_vindi_idle.finish != 0 and lab_vindi_idle.fault == 0);
