@@ -78,11 +78,21 @@ fn missingManagerStage(op: *const s.Lease, actor: usize, stage: u32, clock: u32)
         return first_player != 0 and s.entities_resolve_reference(&padme) == actor and
             s.entities_resolve_reference(&jar_jar) == first_player and s.live(op);
     }
-    if (frame.level == 71) return false;
     const next = &frame.fire_task_gates[cursor];
     if (previous.slot == next.slot) return false;
     const player_one = s.read(usize, 0xfb4940);
     const player_two = s.read(usize, 0xfb4944);
+    if (frame.level == 71) {
+        if (stage > 5 or actor != player_two or character != 156 or previous.character != 156 or
+            !(s.read(f32, actor + 0x2c) > 20) or next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or
+            next.character != 181 or next.payload.character_motion.clock != clock or cursor + 2 >= frame.fire_task_gate_count) return false;
+        for (frame.fire_task_gates[cursor + 1 .. cursor + 3], 4..) |entry, part| {
+            if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != part or entry.action != 0 or entry.value != 1 or
+                entry.slot != next.slot or entry.generation != next.generation or entry.payload.state.repeat != clock) return false;
+        }
+        return player_one != 0 and s.entities_resolve_reference(&s.reference(previous)) == actor and
+            s.entities_resolve_reference(&s.reference(next)) == player_one and s.live(op);
+    }
     const partner = if (actor == player_one) player_two else if (actor == player_two) player_one else 0;
     const garden = s.read(f32, actor + 0x24) < (if (actor == player_one) @as(f32, -6) else -7) and
         s.read(f32, actor + 0x2c) > 13;

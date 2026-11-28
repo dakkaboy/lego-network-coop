@@ -130,6 +130,7 @@ pub fn main() void {
     bombRoomEndOfFrame(frame, actor);
     gardenEndOfFrame(frame, actor);
     bombRoomBeforeObiWan(frame, actor);
+    corridorBeforeObiWan(frame, actor);
     frame.level = 0;
     win.store(i16, actor + 0xdc0, 184);
     for (0..16) |host| for (0..16) |local| {
@@ -387,6 +388,45 @@ fn bombRoomBeforeObiWan(frame: *p.SyncFrame, padme: usize) void {
         finish();
     }
     win.store(usize, 0xfb4944, padme);
+}
+
+fn corridorBeforeObiWan(frame: *p.SyncFrame, rex: usize) void {
+    const obi_wan = @intFromPtr(&actors[1]);
+    frame.level = 71;
+    win.store(i16, rex + 0xdc0, 156);
+    win.store(f32, rex + 0x2c, 20.9159);
+    win.store(usize, 0xfb4940, obi_wan);
+    win.store(usize, 0xfb4944, rex);
+    defer win.store(usize, 0xfb4940, 0);
+    for (0..2) |scenario| {
+        begin(frame, false);
+        frame.fire_task_gate_count = 4;
+        frame.fire_task_gates[0..4].* = std.mem.zeroes([4]p.SyncFireTaskGate);
+        const first = &frame.fire_task_gates[0];
+        first.kind = p.SYNC_ACTOR_CHARACTER_MOTION;
+        first.slot = 7;
+        first.generation = 19;
+        first.character = 156;
+        first.payload.character_motion.clock = 51;
+        const next = &frame.fire_task_gates[1];
+        next.* = first.*;
+        next.slot = 8;
+        next.character = 181;
+        for (frame.fire_task_gates[2..4], 4..) |*entry, part| {
+            entry.kind = p.SYNC_ACTOR_SPELLIT_ADMISSION;
+            entry.flags = @intCast(part);
+            entry.slot = next.slot;
+            entry.generation = next.generation;
+            entry.value = 1;
+            entry.payload.state.repeat = 51;
+        }
+        frame.fire_task_gates[3].value = if (scenario == 0) 1 else 0;
+        s.fire_task_cursor = 1;
+        _ = call(rex, 0, 4, 1);
+        if (scenario == 0) check(@src(), call(rex, 0, 5, 1) == 0);
+        check(@src(), fault == @as(c_int, if (scenario == 0) 0 else 14) and s.fire_task_cursor == 1);
+        finish();
+    }
 }
 
 fn gunganAction100Admission(frame: *p.SyncFrame, player: usize) void {
