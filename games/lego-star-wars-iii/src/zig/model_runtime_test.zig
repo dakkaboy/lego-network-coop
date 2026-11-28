@@ -220,7 +220,7 @@ fn run() Snapshot {
         frame.level = switch (mode) {
             20 => 63,
             24...28, 33...35, 39...49, 53, 54 => 73,
-            29, 32, 37, 50 => 71,
+            29, 32, 37, 50, 58 => 71,
             31 => 74,
             36, 38, 51, 52, 55, 56, 57 => 70,
             else => 64,
@@ -235,7 +235,7 @@ fn run() Snapshot {
         win.store(u16, actor + 0x2f4, switch (mode) {
             24, 27, 33 => 29,
             34, 38, 41 => 10,
-            44 => 1,
+            44, 58 => 1,
             25, 52 => 92,
             53 => 11,
             55 => 0,
@@ -250,6 +250,7 @@ fn run() Snapshot {
     }
     if (mode == 41) put(provider + 0xb0, 4);
     if (mode == 55) put(provider + 0xb0, 3);
+    if (mode == 58) put(provider + 0xb0, 1);
     enter(&b);
     source();
     if (mode == 10) source();
@@ -283,7 +284,7 @@ fn run() Snapshot {
             18, 27, 54 => 1,
             19, 20, 33, 39, 46 => 10,
             24, 25, 29, 40, 41, 47...50, 52, 55 => 0xffff,
-            28, 30, 31, 32, 35, 37 => 114,
+            28, 30, 31, 32, 35, 37, 58 => 114,
             34, 53 => 29,
             42 => 102,
             43 => 11,
@@ -557,6 +558,10 @@ pub fn main() void {
     const swamp_zero_action = run();
     check(@src(), swamp_zero_action.finish != 0 and swamp_zero_action.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 58;
+    const corridor_b1_motion = run();
+    check(@src(), corridor_b1_motion.finish != 0 and corridor_b1_motion.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 114);
     mode = 37;
     const corridor_droid = run();
     check(@src(), corridor_droid.finish != 0 and corridor_droid.fault == 0);
