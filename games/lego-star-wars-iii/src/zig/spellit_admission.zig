@@ -5,20 +5,29 @@ pub export var clonewars_spellit_admission_debug: [4]u32 = @splat(0);
 pub export var clonewars_spellit_eligibility_debug: [10]u32 = @splat(0);
 pub export var clonewars_spellit_manager_debug: [10]u32 = @splat(0);
 
-pub export fn spellit_gungan_action100_admitted(actor: usize) c_int {
+pub export fn spellit_action100_admitted(actor: usize) c_int {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
     var op: s.Lease = undefined;
     if (!s.ready(&op) or s.journal.host != 0) return 0;
     const frame = s.journal.frame.?;
     const cursor = s.fire_task_cursor;
-    if (frame.level != 24 or cursor == 0 or cursor + 2 >= frame.fire_task_gate_count or actor != s.read(usize, 0xfb4944) or
-        !s.valid(actor, 0x1440) or s.read(i16, actor + 0xdc0) != 176 or s.read(i16, actor + 0x2f4) != 100 or s.read(i32, 0xe6afb8) != 100) return 0;
+    if (cursor == 0 or !s.valid(actor, 0x1440) or s.read(i16, actor + 0x2f4) != 100 or s.read(i32, 0xe6afb8) != 100) return 0;
+    const character = s.read(i16, actor + 0xdc0);
+    const outcomes: []const c_int = switch (frame.level) {
+        24 => if (character == 176 and actor == s.read(usize, 0xfb4944)) &.{ 0, 1, 1 } else return 0,
+        74 => if (character == 188 and actor == s.read(usize, 0xfb4940) and
+            s.read(f32, actor + 0x24) < -7 and s.read(f32, actor + 0x2c) > 13 and
+            frame.fire_task_gate_count == cursor + 4) &.{ 0, 1, 0, 0 } else return 0,
+        else => return 0,
+    };
+    if (cursor + outcomes.len > frame.fire_task_gate_count) return 0;
     const previous = &frame.fire_task_gates[cursor - 1];
     const clock = s.read(u32, 0xfb4b6c);
-    if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.character != 176 or previous.payload.character_motion.clock != clock) return 0;
+    if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.character != character or previous.payload.character_motion.clock != clock) return 0;
     const identity = s.reference(previous);
-    for ([_]u16{ 4, 5, 2 }, [_]c_int{ 0, 1, 1 }, cursor..) |stage, outcome, index| {
+    const stages = [_]u16{ 4, 5, 2, 3 };
+    for (stages[0..outcomes.len], outcomes, cursor..) |stage, outcome, index| {
         const entry = &frame.fire_task_gates[index];
         if (s.early_actor_gates.isSet(index) or entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != stage or entry.action != 0 or
             entry.value != outcome or entry.payload.state.repeat != clock or

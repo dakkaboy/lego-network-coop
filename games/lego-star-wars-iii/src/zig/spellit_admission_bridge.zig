@@ -18,7 +18,7 @@ pub fn action100() []const u8 {
     \\ldmxcsr 516(%esp)
     \\pushl (%edx)
     \\cld
-    \\call _spellit_gungan_action100_admitted
+    \\call _spellit_action100_admitted
     \\addl $4,%esp
     \\testl %eax,%eax
     \\jz 1f

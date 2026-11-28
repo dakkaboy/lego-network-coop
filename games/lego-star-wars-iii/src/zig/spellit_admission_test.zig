@@ -227,6 +227,7 @@ pub fn main() void {
     gunganManagerOmission(frame, actor);
     gunganHostManagerNoOp(frame, actor);
     gunganAction100Admission(frame, actor);
+    gardenAction100Admission(frame, actor);
 }
 
 fn corridorPanelEndOfFrame(frame: *p.SyncFrame, rex: usize) void {
@@ -363,15 +364,48 @@ fn gunganAction100Admission(frame: *p.SyncFrame, player: usize) void {
         _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         managerFlow(player, 6);
         check(@src(), frame.fire_task_gate_count == 6);
-        check(@src(), admission.spellit_gungan_action100_admitted(player) == 0);
+        check(@src(), admission.spellit_action100_admitted(player) == 0);
         finish();
         if (scenario == 2) frame.fire_task_gates[3].value = 0;
         if (scenario == 3) frame.fire_task_gates[3].spawn_tag += 1;
         win.store(i16, player + 0x2f4, if (scenario == 4) 99 else 100);
         begin(frame, false);
         _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-        check(@src(), admission.spellit_gungan_action100_admitted(player) == @intFromBool(scenario == 0));
+        check(@src(), admission.spellit_action100_admitted(player) == @intFromBool(scenario == 0));
         check(@src(), s.fire_task_cursor == 1 and fault == 0 and s.journal.failed == 0);
+        finish();
+    }
+}
+
+fn gardenAction100Admission(frame: *p.SyncFrame, player: usize) void {
+    const gate = @import("cadence_gate.zig");
+    win.store(usize, 0xfb4940, player);
+    win.store(i32, 0xe6afb8, 100);
+    win.store(i16, player + 0xdc0, 188);
+    win.store(f32, player + 0x24, -9.426668);
+    win.store(f32, player + 0x2c, 15.31719);
+    defer {
+        win.store(usize, 0xfb4940, 0);
+        win.store(i32, 0xe6afb8, 0);
+    }
+    var motion = std.mem.zeroes(p.SyncCharacterMotionState);
+    motion.clock = 51;
+    motion.support_material_flags = p.SYNC_SUPPORT_ABSENT;
+    var debug: [4]u32 = @splat(0);
+    for (0..3) |scenario| {
+        frame.level = 74;
+        begin(frame, true);
+        _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        managerFlow(player, 2);
+        check(@src(), frame.fire_task_gate_count == 5);
+        finish();
+        if (scenario == 1) frame.fire_task_gates[4].value = 1;
+        win.store(i16, player + 0x2f4, if (scenario == 2) 99 else 100);
+        begin(frame, false);
+        _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        check(@src(), admission.spellit_action100_admitted(player) == @intFromBool(scenario == 0));
+        if (scenario == 0) managerFlow(player, 0);
+        check(@src(), s.fire_task_cursor == @as(u32, if (scenario == 0) 5 else 1) and fault == 0 and s.journal.failed == 0);
         finish();
     }
 }
