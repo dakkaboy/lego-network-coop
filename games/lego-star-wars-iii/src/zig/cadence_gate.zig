@@ -504,7 +504,10 @@ fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [
         if (support.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or support.flags != 3 or support.action != 0 or support.value != 0 or
             previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.payload.character_motion.clock != clock or
             (support.character != 321 and support.character != 333) or previous.character != support.character or
-            next.character != support.character or next.slot == support.slot) return;
+            next.slot == support.slot) return;
+        // The last B2 can be followed by Ahsoka's motion and declined manager checks.
+        if (next.character != support.character and
+            !(support.character == 333 and next.character == 191 and followedByManagerChecks(frame, cursor + 1, next, clock, 0))) return;
     } else if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.value != 3) {
         return;
     } else if (frame.level == 73) {

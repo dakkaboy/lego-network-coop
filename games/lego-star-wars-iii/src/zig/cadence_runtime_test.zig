@@ -1505,15 +1505,26 @@ fn forceReleaseCountdown(level: i32) void {
         var motion = std.mem.zeroes(p.SyncCharacterMotionState);
         motion.clock = 45139;
         put(0xfb4b6c, motion.clock);
-        for ([_]u16{ 321, 333 }) |character| {
-            win.store(u16, actor + 0xdc0, character);
-            win.store(u16, other + 0xdc0, character);
+        var admission = std.mem.zeroes(p.SyncFireTaskState);
+        admission.repeat = motion.clock;
+        for ([_]struct { droid: u16, next: u16 }{
+            .{ .droid = 321, .next = 321 },
+            .{ .droid = 333, .next = 333 },
+            .{ .droid = 333, .next = 191 },
+        }) |variant| {
+            win.store(u16, actor + 0xdc0, variant.droid);
+            win.store(u16, other + 0xdc0, variant.next);
             client = false;
             token.release += 1;
             check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
             _ = apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
             check(@src(), expired(actor, 0x100) == 0);
             _ = apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+            if (variant.next == 191) {
+                for ([_]u16{ 4, 5 }) |stage| {
+                    check(@src(), apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 0, @ptrCast(&admission), &debug) == 0);
+                }
+            }
             check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 
             client = true;
@@ -1521,6 +1532,11 @@ fn forceReleaseCountdown(level: i32) void {
             check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
             _ = apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
             _ = apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+            if (variant.next == 191) {
+                for ([_]u16{ 4, 5 }) |stage| {
+                    check(@src(), apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 0, @ptrCast(&admission), &debug) == 0);
+                }
+            }
             check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
         }
     }
