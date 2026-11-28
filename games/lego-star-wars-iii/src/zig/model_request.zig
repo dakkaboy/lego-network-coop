@@ -28,7 +28,8 @@ fn blueShadowDroidMotion(level: i32, host: *const p.SyncModelInput, local: *cons
         if ((host.character == 321 or host.character == 333) and host.input_mode == 1 and local.input_mode == 1 and
             ((a == 0xffff and b == 92) or (a == 92 and b == 0xffff))) return true;
 
-        // The B1 producer has already replayed the native stationary branch.
+        // The swamp producer has already replayed the native stationary branch.
+        if (host.character == 337) return a == 0xffff and b == 22;
         return host.character == 321 and
             (((a == 0xffff or a == 10) and b == 22) or
                 (host.input_mode == 3 and local.input_mode == 3 and a == 0 and b == 0xffff));

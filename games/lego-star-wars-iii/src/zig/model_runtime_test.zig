@@ -222,14 +222,14 @@ fn run() Snapshot {
             24...28, 33...35, 39...49, 53, 54 => 73,
             29, 32, 37, 50 => 71,
             31 => 74,
-            36, 38, 51, 52, 55, 56 => 70,
+            36, 38, 51, 52, 55, 56, 57 => 70,
             else => 64,
         };
         put(actor + 0x4c, 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
             24...27, 33, 34, 43, 45, 53, 54 => 201,
             35, 37, 40, 42, 47...49, 56 => 333,
-            46 => 337,
+            46, 57 => 337,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -290,7 +290,7 @@ fn run() Snapshot {
             44 => 114,
             45 => 20,
             51, 56 => 92,
-            36, 38 => 22,
+            36, 38, 57 => 22,
             else => 0x29,
         });
         enter(&b);
@@ -535,7 +535,7 @@ pub fn main() void {
     const lab_hidden_b1 = run();
     check(@src(), lab_hidden_b1.finish != 0 and lab_hidden_b1.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 0xffff and win.load(u32, actor + 0x4c) == 0);
-    for ([_]u32{ 36, 38 }) |swamp_mode| {
+    for ([_]u32{ 36, 38, 57 }) |swamp_mode| {
         mode = swamp_mode;
         const swamp_droid = run();
         check(@src(), swamp_droid.finish != 0 and swamp_droid.fault == 0);
