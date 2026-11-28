@@ -2434,16 +2434,21 @@ fn droidAimOrder(level: i32) void {
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
-fn hiddenLabAimBeforeMotion(target_is_anakin: bool) void {
+fn hiddenLabAimBeforeMotion(target_character: u16) void {
     mode = 58;
     setup();
     frame.level = 73;
     win.store(u16, actor + 0xdc0, 321);
     win.store(u16, node + 0xdc0, 321);
-    win.store(u16, other + 0xdc0, if (target_is_anakin) 184 else 181);
+    win.store(u16, other + 0xdc0, target_character);
     win.store(u16, component + 0xdc0, 181);
-    put(0xfb4940, if (target_is_anakin) other else 0);
-    put(0xfb4944, if (target_is_anakin) component else other);
+    if (target_character == 199) win.store(u16, receiver + 0xdc0, 184);
+    put(0xfb4940, switch (target_character) {
+        184 => other,
+        199 => receiver,
+        else => 0,
+    });
+    put(0xfb4944, if (target_character == 181) other else component);
     defer put(0xfb4940, 0);
     defer put(0xfb4944, 0);
     var motion = std.mem.zeroes(p.SyncCharacterMotionState);
@@ -2757,8 +2762,9 @@ fn arenaRunRandomChecks() void {
     blueShadowGuestOnlyAim(false, 2, 321, false);
     blueShadowGuestOnlyAim(false, 1, 333, false);
     blueShadowGuestOnlyAim(true, 3, 333, false);
-    hiddenLabAimBeforeMotion(false);
-    hiddenLabAimBeforeMotion(true);
+    hiddenLabAimBeforeMotion(181);
+    hiddenLabAimBeforeMotion(184);
+    hiddenLabAimBeforeMotion(199);
     droidAimOrder(29);
     droidAimOrder(70);
     droidAimOrder(71);

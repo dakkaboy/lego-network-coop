@@ -546,7 +546,12 @@ fn skipHiddenLabAim(op: *const s.Lease, actor: usize, state: [*]const u8) void {
             aim.payload.aim.clock != clock or base.payload.aim_base.task_class != aim.payload.aim.task_class or
             s.early_actor_gates.isSet(index) or s.early_actor_gates.isSet(index + 1)) return;
         const target = s.entities_actor(aim.payload.aim.target_slot, aim.payload.aim.target_generation);
-        if (!s.live(op) or target == 0 or (target != obi_wan and target != anakin)) return;
+        if (!s.live(op) or target == 0) return;
+        if (target != obi_wan and target != anakin) {
+            // After Vindi's cutscene, the same declined probe can target the inactive Jar Jar.
+            if (anakin == 0 or !s.valid(target, 0x1440) or s.read(u16, target + 0xdc0) != 199 or
+                base.payload.aim_base.elapsed != 0 or base.payload.aim_base.remaining != 0) return;
+        }
     }
     if (index == initial or index >= frame.fire_task_gate_count) return;
     const next = &frame.fire_task_gates[index];
