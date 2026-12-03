@@ -13,6 +13,8 @@ Windows network co-op mods for LEGO games.
 
 Each game lives in its own directory under `games/` and builds independently. Keep executable addresses, hooks, game state, protocol layouts and packaging with the game that owns them.
 
+The graphics mod lives in the [LEGO Enhanced repository](https://github.com/dakkaboy/lego-enhanced).
+
 ## Contribute
 
 Fix a bug, improve the network code, or help add support for another LEGO game. Open an issue to discuss a change or send a pull request. For a new game, start with its own directory under `games/`.
