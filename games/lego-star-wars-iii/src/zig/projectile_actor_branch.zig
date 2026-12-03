@@ -97,9 +97,11 @@ pub export fn projectile_player_hit(actor: usize, object: usize) c_int {
     if (!s.ready(&lease) or !s.valid(actor, 0x1440)) return 1;
     const frame = s.journal.frame.?;
     const character = s.read(i16, actor + 0xdc0);
-    if (!((frame.level == 71 and character == 156) or (frame.level == 74 and character == 188))) return 1;
+    const lab_anakin = frame.level == 73 and character == 184;
+    if (!(lab_anakin or (frame.level == 71 and character == 156) or (frame.level == 74 and character == 188))) return 1;
     var identity: shot.Identity = undefined;
-    if (projectiles_observe_live(object, &identity) != 1 or identity.weapon != 7 or !s.live(&lease)) return 1;
+    if (projectiles_observe_live(object, &identity) != 1 or !s.live(&lease)) return 1;
+    if (identity.weapon != (if (lab_anakin) @as(i32, 9) else 7)) return 1;
     var context = [2]u32{ s.read(u32, 0xfb4b6c), identity.id };
     if (s.journal.host == 0) {
         if (s.fire_task_cursor >= frame.fire_task_gate_count) return 0;

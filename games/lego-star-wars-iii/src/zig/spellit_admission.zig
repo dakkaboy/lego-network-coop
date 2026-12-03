@@ -47,22 +47,39 @@ pub export fn spellit_action100_admitted(actor: usize) c_int {
     const cursor = s.fire_task_cursor;
     if (cursor == 0 or !s.valid(actor, 0x1440) or s.read(i16, actor + 0x2f4) != 100 or s.read(i32, 0xe6afb8) != 100) return 0;
     const character = s.read(i16, actor + 0xdc0);
+    const clock = s.read(u32, 0xfb4b6c);
+    const previous = &frame.fire_task_gates[cursor - 1];
+    if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.character != character or previous.payload.character_motion.clock != clock) return 0;
+    const identity = s.reference(previous);
     const outcomes: []const c_int = switch (frame.level) {
         24 => if (character == 176 and actor == s.read(usize, 0xfb4944)) &.{ 0, 1, 1 } else return 0,
-        74 => if (character == 188 and actor == s.read(usize, 0xfb4940) and
-            s.read(f32, actor + 0x24) < -7 and s.read(f32, actor + 0x2c) > 13 and
-            frame.fire_task_gate_count == cursor + 4) &.{ 0, 1, 0, 0 } else return 0,
+        74 => blk: {
+            if (character != 188 or actor != s.read(usize, 0xfb4940)) return 0;
+            const x = s.read(f32, actor + 0x24);
+            const z = s.read(f32, actor + 0x2c);
+            if (x < -7 and z > 13 and frame.fire_task_gate_count == cursor + 4) break :blk &.{ 0, 1, 0, 0 };
+            if (!(x < -17 and z > 24) or cursor + 8 >= frame.fire_task_gate_count) return 0;
+            const query = &frame.fire_task_gates[cursor + 5];
+            const partner = &frame.fire_task_gates[cursor + 6];
+            if (query.kind != p.SYNC_ACTOR_SPELLIT_QUERY or query.value != 0 or
+                query.payload.spellit.clock != clock or query.payload.spellit.manager_class != 0x84c2ac or
+                query.payload.spellit.caller_site != 0x457f0a or s.early_actor_gates.isSet(cursor + 5) or
+                !@import("validation.zig").equal(&identity, &s.reference(query))) return 0;
+            const obi_wan = s.read(usize, 0xfb4944);
+            if (partner.kind != p.SYNC_ACTOR_CHARACTER_MOTION or partner.character != 181 or partner.slot == previous.slot or
+                partner.payload.character_motion.clock != clock or
+                !@import("cadence_gate.zig").followedByManagerChecks(frame, cursor + 6, partner, clock, 1) or
+                obi_wan == 0 or s.entities_resolve_reference(&s.reference(partner)) != obi_wan) return 0;
+            break :blk &.{ 0, 1, 1, 0, 1 };
+        },
         else => return 0,
     };
     if (cursor + outcomes.len > frame.fire_task_gate_count) return 0;
-    const previous = &frame.fire_task_gates[cursor - 1];
-    const clock = s.read(u32, 0xfb4b6c);
-    if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.character != character or previous.payload.character_motion.clock != clock) return 0;
-    const identity = s.reference(previous);
-    const stages = [_]u16{ 4, 5, 2, 3 };
+    const stages: []const u16 = if (outcomes.len == 5) &.{ 4, 5, 2, 0, 1 } else &.{ 4, 5, 2, 3 };
     for (stages[0..outcomes.len], outcomes, cursor..) |stage, outcome, index| {
         const entry = &frame.fire_task_gates[index];
-        if (s.early_actor_gates.isSet(index) or entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != stage or entry.action != 0 or
+        const kind: u16 = if (stage < 2) 0x24 else 0;
+        if (s.early_actor_gates.isSet(index) or entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != stage or entry.action != kind or
             entry.value != outcome or entry.payload.state.repeat != clock or
             !@import("validation.zig").equal(&identity, &s.reference(entry))) return 0;
     }
@@ -117,7 +134,7 @@ fn missingManagerStage(op: *const s.Lease, actor: usize, stage: u32, clock: u32)
     const player_two = s.read(usize, 0xfb4944);
     if (frame.level == 71) {
         if (stage > 5 or actor != player_two or character != 156 or previous.character != 156 or
-            !(s.read(f32, actor + 0x2c) > 20) or next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or
+            !(s.read(f32, actor + 0x2c) > 18.5) or next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or
             next.character != 181 or next.payload.character_motion.clock != clock or cursor + 2 >= frame.fire_task_gate_count) return false;
         for (frame.fire_task_gates[cursor + 1 .. cursor + 3], 4..) |entry, part| {
             if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != part or entry.action != 0 or entry.value != 1 or

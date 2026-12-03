@@ -9,7 +9,7 @@ extern fn native_scene_support_resolve(u32, u32) usize;
 extern fn physics_effect_body_source(usize, *[2]u32) c_int;
 extern fn physics_effect_body_resolve(u32, u32) usize;
 
-pub const Kind = enum(u32) { none, unbound, actor, effect, scene, canister, _ };
+pub const Kind = enum(u32) { none, unbound, actor, effect, scene, canister, world_canister, _ };
 
 pub const Target = extern struct {
     clock: u32 = 0,
@@ -27,6 +27,52 @@ fn canisterKey(gizmo: usize, key: *[2]u32) bool {
     if (!hash.text(&read, gizmo + 0x30, 32, false, true)) return false;
     key.* = hash.words[0..2].*;
     return key[0] != 0 and key[1] != 0;
+}
+
+fn canisterBody(pointer: usize) usize {
+    if (!s.valid(pointer, 8) or s.read(usize, pointer) != canister_force_class) return 0;
+    const model = s.read(usize, pointer + 4);
+    if (!s.valid(model, 0x5c) or s.read(u16, model + 0x5a) & 0x200 == 0) return 0;
+    const instance = s.read(usize, model + 0x3c);
+    if (!s.valid(instance, 0x1a4)) return 0;
+    const body = s.read(usize, instance + 0x1a0);
+    return if (s.valid(body, 0x30)) body else 0;
+}
+
+pub fn usable(pointer: usize) bool {
+    if (!s.valid(pointer, 8)) return false;
+    if (s.read(usize, pointer) != canister_force_class) return true;
+    const body = canisterBody(pointer);
+    return body != 0 and s.valid(s.read(usize, body + 0x2c), 0x10);
+}
+
+fn sceneBody(pointer: usize) usize {
+    const body = canisterBody(pointer);
+    if (body == 0 or s.read(usize, body) != 0xc69eac) return 0;
+    const model = s.read(usize, pointer + 4);
+    return if (s.read(usize, body + 0x28) == s.read(usize, model + 0x3c)) body else 0;
+}
+
+fn physicsWorld() usize {
+    const world = s.read(usize, 0xfa4010);
+    return if (s.valid(world, 0x10) and s.read(usize, world) == 0xc69dcc) world else 0;
+}
+
+pub fn attachWorldCanister(pointer: usize, comptime register: anytype) bool {
+    const body = sceneBody(pointer);
+    const world = physicsWorld();
+    if (world == 0 or body == 0) return false;
+    const current = s.read(usize, body + 0x2c);
+    if (current == world) return true;
+    if (current != 0) return false;
+    // The native registration updates both the world's body list and the broad phase.
+    register(world, body);
+    return s.read(usize, body + 0x2c) == world;
+}
+
+fn registerBody(world: usize, body: usize) void {
+    const add: *const fn (usize, usize) callconv(.{ .x86_thiscall = .{} }) void = @ptrFromInt(0xa35fb0);
+    add(world, body);
 }
 
 fn resolveCanister(key: [2]u32) usize {
@@ -72,7 +118,9 @@ pub fn describe(pointer: usize, clock: u32) Target {
         const gizmo = s.read(usize, model + 0x50);
         var key: [2]u32 = undefined;
         if (canisterKey(gizmo, &key) and s.read(usize, gizmo + 0x88) == model and s.read(usize, gizmo + 0x150) == pointer) {
-            result.kind = .canister;
+            const body = sceneBody(pointer);
+            const world = physicsWorld();
+            result.kind = if (body != 0 and world != 0 and s.read(usize, body + 0x2c) == world) .world_canister else .canister;
             result.key = key;
         }
         return result;
@@ -106,6 +154,10 @@ pub fn describe(pointer: usize, clock: u32) Target {
 
 pub fn resolve(target: Target) usize {
     const key = target.key;
+    if (target.kind == .world_canister) {
+        const pointer = resolveCanister(key);
+        return if (attachWorldCanister(pointer, registerBody)) pointer else 0;
+    }
     if (target.kind == .canister) return resolveCanister(key);
     if (target.kind == .actor) {
         const actor = s.entities_actor(key[0], key[1]);
@@ -127,7 +179,7 @@ pub fn valid(flags: u16, value: c_int, target: Target) bool {
     return switch (target.kind) {
         .unbound => no_key,
         .actor => target.key[0] < p.SYNC_MAX_ACTORS and target.key[1] != 0,
-        .effect, .scene, .canister => target.key[0] != 0 and target.key[1] != 0,
+        .effect, .scene, .canister, .world_canister => target.key[0] != 0 and target.key[1] != 0,
         else => false,
     };
 }

@@ -8,6 +8,14 @@ pub const rts_breakup_site = 0x54ef4d;
 pub const team_breakup_site = 0x540475;
 pub const team_breakup_type = 0x1f;
 
+pub fn canonicalMesh(level: i32, name: [2]u32) [2]u32 {
+    // The B1 leg debris in the Blue Shadow Virus lab has separate render LODs.
+    const high = [2]u32{ 0x154c20ff, 0xfc0edc8b }; // LEGS_HIGH_Blowup
+    const medium = [2]u32{ 0x19d6c2ba, 0xc5c6d78e }; // LEGS_MEDIUM_Blowup
+    if (level == 73 and name[0] == high[0] and name[1] == high[1]) return medium;
+    return name;
+}
+
 fn span(address: usize, length: usize) bool {
     return win.accessible(address, length, false);
 }

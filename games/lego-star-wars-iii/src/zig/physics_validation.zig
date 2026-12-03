@@ -80,6 +80,13 @@ pub fn valid(choice: *const p.SyncPhysicsChoice) bool {
             const w = &blast.words;
             const position: [3]f32 = @bitCast(w[4..7].*);
             const elapsed: f32 = @bitCast(w[8]);
+            if (w[10] == 0x180041) {
+                return choice.site == 0x8860ce and blast.slot < 8 and blast.update > 0 and blast.update <= 8 and
+                    v.finite(position) and @abs(position[0]) < 16 and @abs(position[1]) < 16 and position[2] > 10 and position[2] < 24 and
+                    v.finite(elapsed) and elapsed >= 0 and elapsed < 0.5 and w[7] == 0x3f800000 and w[9] == 0x3f000000 and
+                    w[2] > 0 and w[2] <= p.SYNC_MAX_ACTORS and w[3] == 0 and w[11] == 0x80c and
+                    w[12] >> 16 == 0xfffe and w[13] >> 16 == 0x0101 and w[14] == 0xff and w[15] != 0 and emptyTail(choice, 84);
+            }
             // The laboratory constructor uses a null owner and extra value. The native owner lookup also yields zero.
             return choice.site == 0x8860ce and blast.slot < 8 and blast.update > 0 and blast.update <= 8 and
                 v.finite(position) and @abs(position[0]) < 64 and @abs(position[1]) < 16 and position[2] >= 24 and position[2] < 60 and

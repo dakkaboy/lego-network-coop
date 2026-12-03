@@ -223,18 +223,21 @@ fn swampDroidModel(token: *const s.Token) void {
     phase = 2;
     check(@src(), swamp_droid_model_branch(rope_actor) == 1 and input.native_tick_finish() != 0);
 
-    s.store(u16, rope_actor + 0xdc0, 337);
-    phase = 1;
-    check(@src(), input.native_tick_begin(frame, 1, token) != 0);
-    phase = 2;
-    check(@src(), swamp_droid_model_branch(rope_actor) == 0 and frame.tick_gate_count == 3);
-    check(@src(), input.native_tick_finish() != 0 and s.valid.streamValid(frame.tick_gates[0..3]));
-    s.store(u16, rope_actor + 0x2f4, 22);
-    phase = 1;
-    check(@src(), input.native_tick_begin(frame, 0, token) != 0);
-    phase = 2;
-    check(@src(), swamp_droid_model_branch(rope_actor) == 0 and input.native_tick_finish() != 0);
-    check(@src(), s.load(u16, rope_actor + 0x2f4) == 22);
+    for ([_]u16{ 333, 337 }) |character| {
+        s.store(u16, rope_actor + 0xdc0, character);
+        s.store(u16, rope_actor + 0x2f4, 0xffff);
+        phase = 1;
+        check(@src(), input.native_tick_begin(frame, 1, token) != 0);
+        phase = 2;
+        check(@src(), swamp_droid_model_branch(rope_actor) == 0 and frame.tick_gate_count == 3);
+        check(@src(), input.native_tick_finish() != 0 and s.valid.streamValid(frame.tick_gates[0..3]));
+        s.store(u16, rope_actor + 0x2f4, 22);
+        phase = 1;
+        check(@src(), input.native_tick_begin(frame, 0, token) != 0);
+        phase = 2;
+        check(@src(), swamp_droid_model_branch(rope_actor) == 0 and input.native_tick_finish() != 0);
+        check(@src(), s.load(u16, rope_actor + 0x2f4) == 22);
+    }
 }
 
 fn swampPeriscope(token: *const s.Token) void {

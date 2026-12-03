@@ -69,7 +69,7 @@ fn staticLevelSupport(read: *Reader, hash: *Hash, body: usize, owner: usize, own
 }
 fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     var body_class: u32 = 0;
-    if (!read.readable(body, 0xa0) or !read.imageClass(body, &body_class)) return false;
+    if (body % @alignOf(usize) != 0 or !read.readable(body, 0xa0) or !read.imageClass(body, &body_class)) return false;
     const kind = win.load(u8, body + 0x19) & 0x60;
     if (kind != 0x40 and kind != 0x20) return false;
     const owner = win.load(usize, body + 0x28);

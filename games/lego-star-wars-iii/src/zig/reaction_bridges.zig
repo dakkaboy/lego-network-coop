@@ -147,7 +147,8 @@ comptime {
         \\    jnz 1f
         \\    popal
         \\    popfl
-        \\    testl $0x1000,0xc80(%esi)
+        \\    fldz
+        \\    fcomps 0xd3c(%esi)
         \\    jmp *_reaction_lep_contact_resume
         \\1:
         \\    popal

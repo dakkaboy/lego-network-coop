@@ -130,7 +130,8 @@ pub fn main() void {
     bombRoomEndOfFrame(frame, actor);
     gardenEndOfFrame(frame, actor);
     bombRoomBeforeObiWan(frame, actor);
-    corridorBeforeObiWan(frame, actor);
+    corridorBeforeObiWan(frame, actor, 20.9159);
+    corridorBeforeObiWan(frame, actor, 19.5614);
     frame.level = 0;
     win.store(i16, actor + 0xdc0, 184);
     for (0..16) |host| for (0..16) |local| {
@@ -231,6 +232,7 @@ pub fn main() void {
     gunganAction100Admission(frame, actor);
     gardenAction100Admission(frame, actor);
     rookiesAction100Skip(frame, actor);
+    bombRoomAction100Admission(frame, actor);
 }
 
 fn corridorPanelEndOfFrame(frame: *p.SyncFrame, rex: usize) void {
@@ -391,11 +393,11 @@ fn bombRoomBeforeObiWan(frame: *p.SyncFrame, padme: usize) void {
     win.store(usize, 0xfb4944, padme);
 }
 
-fn corridorBeforeObiWan(frame: *p.SyncFrame, rex: usize) void {
+fn corridorBeforeObiWan(frame: *p.SyncFrame, rex: usize, z: f32) void {
     const obi_wan = @intFromPtr(&actors[1]);
     frame.level = 71;
     win.store(i16, rex + 0xdc0, 156);
-    win.store(f32, rex + 0x2c, 20.9159);
+    win.store(f32, rex + 0x2c, z);
     win.store(usize, 0xfb4940, obi_wan);
     win.store(usize, 0xfb4944, rex);
     defer win.store(usize, 0xfb4940, 0);
@@ -533,6 +535,66 @@ fn rookiesAction100Skip(frame: *p.SyncFrame, player: usize) void {
         check(@src(), admission.spellit_action100_skip_required(player, 0) == @intFromBool(scenario == 0 or cody or scenario == 6));
         check(@src(), admission.spellit_action100_skip_required(player, 1) == 1);
         check(@src(), s.fire_task_cursor == 1 and fault == 0 and s.journal.failed == 0);
+        finish();
+    }
+}
+
+fn bombRoomAction100Admission(frame: *p.SyncFrame, player: usize) void {
+    const gate = @import("cadence_gate.zig");
+    const obi_wan = @intFromPtr(&actors[1]);
+    win.store(usize, 0xfb4940, player);
+    win.store(usize, 0xfb4944, obi_wan);
+    win.store(i32, 0xe6afb8, 100);
+    win.store(i16, player + 0xdc0, 188);
+    win.store(i16, obi_wan + 0xdc0, 181);
+    win.store(f32, player + 0x24, -20.79);
+    win.store(f32, player + 0x2c, 26.84);
+    defer {
+        win.store(usize, 0xfb4940, 0);
+        win.store(usize, 0xfb4944, 0);
+        win.store(i32, 0xe6afb8, 0);
+    }
+    var motion = std.mem.zeroes(p.SyncCharacterMotionState);
+    motion.clock = 51;
+    motion.support_material_flags = p.SYNC_SUPPORT_ABSENT;
+    var query = std.mem.zeroes(p.SyncSpellItQueryState);
+    query.clock = motion.clock;
+    query.manager_class = 0x84c2ac;
+    query.caller_site = 0x457f0a;
+    var debug: [4]u32 = @splat(0);
+    for (0..4) |scenario| {
+        frame.level = 74;
+        begin(frame, true);
+        _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        for ([_]u32{ 4, 5, 2, 0, 1 }, [_]u32{ 0, 1, 1, 0, 1 }) |stage, result| {
+            check(@src(), call(player, if (stage < 2) 0x24 else 0, stage, result) == result);
+        }
+        _ = gate.apply(player, p.SYNC_ACTOR_SPELLIT_QUERY, 0, 0, 0, @ptrCast(&query), &debug);
+        _ = gate.apply(obi_wan, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        _ = call(obi_wan, 0, 4, 1);
+        _ = call(obi_wan, 0, 5, 1);
+        check(@src(), frame.fire_task_gate_count == 10);
+        finish();
+        switch (scenario) {
+            1 => frame.fire_task_gates[4].action = 0x25,
+            2 => frame.fire_task_gates[6].payload.spellit.caller_site += 1,
+            3 => frame.fire_task_gates[8].value = 0,
+            else => {},
+        }
+        win.store(i16, player + 0x2f4, 100);
+        begin(frame, false);
+        _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        check(@src(), admission.spellit_action100_admitted(player) == @intFromBool(scenario == 0) and s.fire_task_cursor == 1);
+        if (scenario == 0) {
+            for ([_]u32{ 4, 5, 2, 0, 1 }, [_]u32{ 0, 1, 1, 0, 1 }) |stage, result| {
+                check(@src(), call(player, if (stage < 2) 0x24 else 0, stage, 0) == result);
+            }
+            _ = gate.apply(player, p.SYNC_ACTOR_SPELLIT_QUERY, 0, 0, 0, @ptrCast(&query), &debug);
+            _ = gate.apply(obi_wan, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+            _ = call(obi_wan, 0, 4, 1);
+            _ = call(obi_wan, 0, 5, 1);
+            check(@src(), s.fire_task_cursor == 10 and fault == 0 and s.journal.failed == 0);
+        }
         finish();
     }
 }

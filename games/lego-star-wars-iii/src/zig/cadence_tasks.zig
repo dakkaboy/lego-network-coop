@@ -43,14 +43,16 @@ fn staleBlueShadowAimTarget(op: *const s.Lease, actor: usize, task_target: usize
     const player_two = read(usize, 0xfb4944);
     const corridor_droid = frame.level == 74 and droid == 333 and
         s.valid(player_two, 0x1440) and read(u16, player_two + 0xdc0) == 199;
-    const lift = (frame.level == 74 and droid == 321 and read(f32, actor + 0x24) > 30) or corridor_droid;
+    const regrouping_droid = frame.level == 74 and droid == 321 and
+        s.valid(player_two, 0x1440) and read(u16, player_two + 0xdc0) == 199;
+    const lift = regrouping_droid or (frame.level == 74 and droid == 321 and read(f32, actor + 0x24) > 30) or corridor_droid;
     const obi_wan = if (frame.level == 73 and (droid == 321 or droid == 333)) read(usize, 0xfb4944) else 0;
     const lab_exit = s.valid(obi_wan, 0x1440) and read(u16, obi_wan + 0xdc0) == 181;
     if (!lift and !lab_exit) return null;
     const expected = &frame.fire_task_gates[s.fire_task_cursor];
     const aim = &expected.payload.aim;
     if (expected.kind != p.SYNC_ACTOR_AIM_TASK or expected.character != droid or aim.target_generation == 0 or
-        (lift and corridor_droid and expected.value != 0)) return null;
+        ((corridor_droid or (regrouping_droid and read(f32, actor + 0x24) <= 30)) and expected.value != 0)) return null;
     const owner = s.reference(expected);
     if (s.entities_resolve_reference(&owner) != actor or !s.live(op)) return null;
     var reconciled = input.*;
@@ -71,7 +73,8 @@ fn staleBlueShadowAimTarget(op: *const s.Lease, actor: usize, task_target: usize
     if (lift) {
         if (!s.valid(target, 0x1440)) return null;
         const character = read(u16, target + 0xdc0);
-        if (read(f32, target + 0x24) <= 30 or (character != 181 and character != 184) or
+        if ((regrouping_droid and read(f32, actor + 0x24) <= 30 and (target != task_target or read(u32, target + 0x50) & 3 != 1)) or
+            read(f32, target + 0x24) <= 30 or (character != 181 and character != 184) or
             (corridor_droid and read(u32, target + 0x50) & 3 != 1)) return null;
     } else {
         if (aim.target_character != 138) return null;

@@ -219,41 +219,41 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             20 => 63,
-            24...28, 33...35, 39...49, 53, 54, 59, 61, 62 => 73,
+            24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72 => 73,
             29, 32, 37, 50, 58, 60 => 71,
             31 => 74,
-            36, 38, 51, 52, 55, 56, 57 => 70,
-            63, 64 => 104,
+            73, 74 => 104,
+            36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
         put(actor + 0x4c, 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
-            24...27, 33, 34, 43, 45, 53, 54, 59 => 201,
-            35, 37, 40, 42, 47...49, 56, 61, 62 => 333,
+            24...27, 33, 34, 43, 45, 53, 54, 59, 67...69 => 201,
+            35, 37, 40, 42, 47...49, 56, 61, 64, 65, 70, 71, 72 => 333,
             46, 57 => 337,
-            63, 64 => 170,
+            73, 74 => 170,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
             24, 27, 33 => 29,
-            34, 38, 41 => 10,
+            34, 38, 41, 67, 69 => 10,
             44, 58, 60 => 1,
-            25, 52 => 92,
+            25, 52, 68 => 92,
             53, 59 => 11,
-            55 => 0,
+            55, 63 => 0,
             29 => 114,
             32 => 13,
-            40, 61, 62 => 102,
+            40, 64, 65, 71, 72 => 102,
             47 => 47,
-            48, 50 => 27,
+            48, 50, 61, 62, 66 => 27,
             49 => 0x29,
             else => 0xffff,
         });
     }
     if (mode == 41) put(provider + 0xb0, 4);
-    if (mode == 55 or mode == 60) put(provider + 0xb0, 3);
-    if (mode == 58 or mode == 59 or mode >= 61) put(provider + 0xb0, 1);
-    if (mode == 61 or mode == 62) win.store(u8, actor + 0x2fa, 1);
+    if (mode == 70 or mode == 55 or mode == 60 or mode == 61 or mode == 62) put(provider + 0xb0, 3);
+    if (mode == 71 or mode == 72) win.store(u8, actor + 0x2fa, 1);
+    if (mode == 71 or mode == 72 or mode == 58 or mode == 59 or mode >= 73) put(provider + 0xb0, 1);
     enter(&b);
     source();
     if (mode == 10) source();
@@ -272,7 +272,7 @@ fn run() Snapshot {
         saved[17] = 0x3e800000;
         saved[19] = 0x3f000000;
         put(provider + 0xb0, if (mode >= 47) @as(u32, 1) else 2);
-        if (mode == 55) put(provider + 0xb0, 3);
+        if (mode == 55 or mode == 61 or mode == 62 or mode == 70) put(provider + 0xb0, 3);
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
         win.store(u8, model_object + 0x42, 1);
@@ -281,22 +281,23 @@ fn run() Snapshot {
             put(actor + 0x4c, 0);
             put(provider + 0xb0, 4);
         }
-        if (mode == 61 or mode == 62) win.store(u8, actor + 0x2fa, if (mode == 61) 0 else 2);
+        if (mode == 71 or mode == 72) win.store(u8, actor + 0x2fa, if (mode == 71) 0 else 2);
         if (mode == 15) put(0xfb4b6c, 44);
         if (mode == 16) frame.model_input_count = 0;
         if (mode >= 18) win.store(u16, actor + 0x2f4, switch (mode) {
-            18, 27, 54 => 1,
-            19, 20, 33, 39, 46 => 10,
-            24, 25, 29, 40, 41, 47...50, 52, 55 => 0xffff,
+            18, 27, 54, 63 => 1,
+            19, 20, 33, 39, 46, 64, 66 => 10,
+            65 => 47,
+            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
-            42, 61, 62 => 102,
-            43, 63 => 11,
-            64 => 12,
+            42, 71, 72 => 102,
+            43, 67, 73 => 11,
+            74 => 12,
             44 => 114,
-            45, 59 => 20,
-            51, 56 => 92,
-            36, 38, 57 => 22,
+            45, 59, 68 => 20,
+            51, 56, 69 => 92,
+            36, 38, 57, 70 => 22,
             else => 0x29,
         });
         enter(&b);
@@ -508,6 +509,18 @@ pub fn main() void {
     const lab_vindi_look = run();
     check(@src(), lab_vindi_look.finish != 0 and lab_vindi_look.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 11 and win.load(u32, actor + 0x4c) == 0x400);
+    mode = 67;
+    const lab_vindi_movement = run();
+    check(@src(), lab_vindi_movement.finish != 0 and lab_vindi_movement.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 11);
+    mode = 68;
+    const lab_vindi_laugh_request = run();
+    check(@src(), lab_vindi_laugh_request.finish != 0 and lab_vindi_laugh_request.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 20);
+    mode = 69;
+    const lab_vindi_local_laugh = run();
+    check(@src(), lab_vindi_local_laugh.finish != 0 and lab_vindi_local_laugh.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 92);
     mode = 45;
     const lab_vindi_reaction = run();
     check(@src(), lab_vindi_reaction.finish != 0 and lab_vindi_reaction.fault == 0);
@@ -545,7 +558,7 @@ pub fn main() void {
     const lab_hidden_b1 = run();
     check(@src(), lab_hidden_b1.finish != 0 and lab_hidden_b1.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 0xffff and win.load(u32, actor + 0x4c) == 0);
-    for ([_]u32{ 36, 38, 57 }) |swamp_mode| {
+    for ([_]u32{ 36, 38, 57, 70 }) |swamp_mode| {
         mode = swamp_mode;
         const swamp_droid = run();
         check(@src(), swamp_droid.finish != 0 and swamp_droid.fault == 0);
@@ -567,6 +580,16 @@ pub fn main() void {
     const swamp_zero_action = run();
     check(@src(), swamp_zero_action.finish != 0 and swamp_zero_action.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 63;
+    const swamp_ground_request = run();
+    check(@src(), swamp_ground_request.finish != 0 and swamp_ground_request.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 1);
+    for ([_]u32{ 64, 65, 66 }, [_]u16{ 10, 47, 10 }) |variant, local_action| {
+        mode = variant;
+        const lab_droid_request = run();
+        check(@src(), lab_droid_request.finish != 0 and lab_droid_request.fault == 0);
+        check(@src(), win.load(u16, actor + 0x2f4) == local_action);
+    }
     mode = 58;
     const corridor_b1_motion = run();
     check(@src(), corridor_b1_motion.finish != 0 and corridor_b1_motion.fault == 0);
@@ -575,6 +598,12 @@ pub fn main() void {
     const corridor_b1_mode = run();
     check(@src(), corridor_b1_mode.finish != 0 and corridor_b1_mode.fault == 0);
     check(@src(), win.load(u16, actor + 0x2f4) == 114);
+    for ([_]u32{ 61, 62 }) |variant| {
+        mode = variant;
+        const lab_droid_mode = run();
+        check(@src(), lab_droid_mode.finish != 0 and lab_droid_mode.fault == 0);
+        check(@src(), win.load(u16, actor + 0x2f4) == 0xffff);
+    }
     mode = 37;
     const corridor_droid = run();
     check(@src(), corridor_droid.finish != 0 and corridor_droid.fault == 0);
@@ -589,16 +618,16 @@ pub fn main() void {
             check(@src(), win.load(u16, actor + 0x2f4) == if (mode == 29) @as(u16, 0xffff) else 114);
         }
     }
-    mode = 61;
+    mode = 71;
     const lab_substate = run();
     check(@src(), lab_substate.finish != 0 and lab_substate.fault == 0 and win.load(u8, actor + 0x2fa) == 1);
-    mode = 62;
+    mode = 72;
     const unexpected_substate = run();
     check(@src(), unexpected_substate.fault == 20 and win.load(u8, actor + 0x2fa) == 2);
-    mode = 63;
+    mode = 73;
     const legacy_trooper = run();
     check(@src(), legacy_trooper.finish != 0 and legacy_trooper.fault == 0 and win.load(u16, actor + 0x2f4) == 11);
-    mode = 64;
+    mode = 74;
     const unexpected_legacy_action = run();
     check(@src(), unexpected_legacy_action.fault == 20 and unexpected_legacy_action.failure[7] == 9);
     droidModelInputOrder(16, 344);

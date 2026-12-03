@@ -10,7 +10,7 @@ const update_site = 0x8860ce;
 const count = 8;
 const Raw = [16]u32;
 const Mark = union(enum) {
-    lab: struct { position: [3]u32, seed: u16 },
+    positioned: struct { position: [3]u32, seed: u16, mask: u32 },
     shock: struct { owner: usize, seed: u16 },
 };
 var marks: [count]?Mark = @splat(null);
@@ -36,7 +36,9 @@ pub fn install() bool {
     });
 }
 fn ready() bool {
-    if (!s.live() or s.failed or (s.frame.?.level != 73 and s.frame.?.level != 16)) return false;
+    if (!s.live() or s.failed) return false;
+    const level = s.frame.?.level;
+    if (level != 16 and level != 70 and level != 71 and level != 73) return false;
     const key = &s.lease.cohort;
     if (epoch != key.epoch or release != key.release) {
         marks = @splat(null);
@@ -55,16 +57,18 @@ fn address(slot: usize) usize {
 }
 fn mark(words: *const Raw, shock: bool) Mark {
     const seed: u16 = @truncate(words[12]);
-    return if (shock) .{ .shock = .{ .owner = words[2], .seed = seed } } else .{ .lab = .{ .position = words[4..7].*, .seed = seed } };
+    return if (shock) .{ .shock = .{ .owner = words[2], .seed = seed } } else .{ .positioned = .{ .position = words[4..7].*, .seed = seed, .mask = words[10] } };
 }
 fn active(words: *const Raw) bool {
     return @as(f32, @bitCast(words[8])) < @as(f32, @bitCast(words[9]));
 }
 fn matches(slot: usize, words: *const Raw) bool {
-    const known = marks[slot] orelse return false;
+    return sameBlast(marks[slot] orelse return false, words);
+}
+fn sameBlast(known: Mark, words: *const Raw) bool {
     const seed: u16 = @truncate(words[12]);
     return switch (known) {
-        .lab => |lab| words[10] == 0x4025 and lab.seed == seed and std.mem.eql(u32, &lab.position, words[4..7]),
+        .positioned => |blast| words[10] == blast.mask and blast.seed == seed and std.mem.eql(u32, &blast.position, words[4..7]),
         .shock => |shock| words[10] == 0x180041 and shock.seed == seed and shock.owner == words[2],
     };
 }
@@ -110,12 +114,19 @@ export fn blue_shadow_blast_register(stack: usize, source: usize) void {
         }
         return;
     }
-    if (args[0] != 0x86507b or !win.accessible(source, 0x40, false)) return;
-    if (args[2] != 0x3ecccccc or args[3] != 0x3f000000 or args[4] != 0 or args[5] != 0xce99e0 or
-        args[6] != 0x4025 or args[8] != 0 or win.load(u32, source) != 0xad953c or !win.accessible(args[1], 12, false)) return;
-    const name = win.load([11]u8, source + 0x30);
-    if (!std.mem.startsWith(u8, &name, "iVindi_Can_")) return;
-    marks[slot] = .{ .lab = .{ .position = win.load([3]u32, args[1]), .seed = seed } };
+    if (args[3] != 0x3f000000 or args[5] != 0xce99e0 or args[8] != 0 or !win.accessible(args[1], 12, false)) return;
+    if (s.frame.?.level != 73) {
+        if (args[0] != 0x456fb0 or args[2] != 0x3f800000 or args[6] != 0x180041 or args[7] != 0xffffffff or
+            args[4] == 0 or !win.accessible(args[4], 0x1440, false) or win.load(u16, args[4] + 0xdc0) != 156) return;
+        const z = win.load(f32, args[1] + 8);
+        if (!(z > 10 and z < 24)) return;
+    } else {
+        if (args[0] != 0x86507b or args[2] != 0x3ecccccc or args[4] != 0 or args[6] != 0x4025 or
+            !win.accessible(source, 0x40, false) or win.load(u32, source) != 0xad953c) return;
+        const name = win.load([11]u8, source + 0x30);
+        if (!std.mem.startsWith(u8, &name, "iVindi_Can_")) return;
+    }
+    marks[slot] = .{ .positioned = .{ .position = win.load([3]u32, args[1]), .seed = seed, .mask = args[6] } };
     clonewars_blue_shadow_blast_debug[0] +%= 1;
 }
 export fn blue_shadow_blast_update() void {
@@ -143,6 +154,18 @@ export fn blue_shadow_blast_update() void {
                 return;
             }
             choice.payload.blast = .{ .clock = clock, .update = update, .slot = @intCast(slot), .words = words };
+            if (!shock and words[10] == 0x180041) {
+                var owner_slot: u32 = 0;
+                var generation: u32 = 0;
+                if (words[2] == 0 or entities_observed_identity(words[2], &owner_slot, &generation) == 0 or
+                    owner_slot >= p.SYNC_MAX_ACTORS or generation == 0)
+                {
+                    _ = s.fail(30, &choice, null);
+                    return;
+                }
+                choice.payload.blast.words[2] = owner_slot + 1;
+                choice.payload.blast.words[15] = generation;
+            }
             if (!validate(&choice) or !s.record(choice)) {
                 _ = s.fail(30, &choice, null);
                 return;
@@ -152,18 +175,39 @@ export fn blue_shadow_blast_update() void {
         return;
     }
     var received: std.StaticBitSet(count) = .empty;
-    while (s.expectedEntry()) |entry| {
-        if (entry.kind != kind) break;
+    var host_slots: std.StaticBitSet(count) = .empty;
+    const frame = s.frame.?;
+    var index = s.cursor;
+    while (index < frame.physics_choice_count) : (index += 1) {
+        if (!s.pending(index)) continue;
+        const entry = &frame.physics_choices[index];
+        // Debris effects can be dispatched on either side of the native blast update.
+        if (shock and entry.kind != kind) break;
+        switch (entry.kind) {
+            p.SYNC_PHYSICS_BREAKUP_LAUNCH, p.SYNC_PHYSICS_BREAKUP_BASIS, p.SYNC_PHYSICS_BREAKUP_SCALE, p.SYNC_PHYSICS_AXIS_SPIN, p.SYNC_PHYSICS_EFFECT_BIRTH => continue,
+            p.SYNC_PHYSICS_BLUE_SHADOW_BLAST, p.SYNC_PHYSICS_SHOCK_BLAST => if (entry.kind != kind) break,
+            else => break,
+        }
         const blast = &entry.payload.blast;
         if (blast.update > update) break;
-        if (!validate(entry) or blast.clock != clock or blast.update != update or received.isSet(blast.slot)) {
+        const mask: u32 = if (frame.level == 73) 0x4025 else 0x180041;
+        if (blast.words[10] != mask or !validate(entry) or blast.clock != clock or blast.update != update or host_slots.isSet(blast.slot)) {
             _ = s.fail(30, null, entry);
             return;
         }
-        const local = win.load(Raw, address(blast.slot));
-        if (active(&local) and !matches(blast.slot, &local)) {
-            _ = s.fail(30, null, entry);
-            return;
+        var slot: usize = blast.slot;
+        const local = win.load(Raw, address(slot));
+        if (received.isSet(slot) or (active(&local) and !matches(slot, &local))) {
+            // A laboratory canister and a native 0x4027 effect can allocate one slot earlier on the guest.
+            const previous = (slot + count - 1) % count;
+            const candidate = win.load(Raw, address(previous));
+            if (frame.level != 73 or received.isSet(slot) or local[10] != 0x4027 or received.isSet(previous) or
+                !sameBlast(mark(&blast.words, false), &candidate) or (active(&candidate) and !matches(previous, &candidate)))
+            {
+                _ = s.fail(30, null, entry);
+                return;
+            }
+            slot = previous;
         }
         var words = blast.words;
         if (shock) {
@@ -176,11 +220,20 @@ export fn blue_shadow_blast_update() void {
             words[3] = 0;
         }
         words[0..2].* = guestMask(&blast.words);
+        if (!shock and mask == 0x180041) {
+            words[2] = entities_actor(words[2] - 1, words[15]);
+            words[15] = 0;
+            if (words[2] == 0 or !win.accessible(words[2], 0x1440, false) or win.load(u16, words[2] + 0xdc0) != 156) {
+                _ = s.fail(30, null, entry);
+                return;
+            }
+        }
         if (!s.live()) return;
-        win.store(Raw, address(blast.slot), words);
-        marks[blast.slot] = mark(&words, shock);
-        received.set(blast.slot);
-        s.consume(1);
+        win.store(Raw, address(slot), words);
+        marks[slot] = mark(&words, shock);
+        host_slots.set(blast.slot);
+        received.set(slot);
+        s.consumeIndex(index);
         debug[2] +%= 1;
     }
     for (0..count) |slot| {

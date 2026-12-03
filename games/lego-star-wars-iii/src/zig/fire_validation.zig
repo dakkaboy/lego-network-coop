@@ -76,14 +76,17 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
         p.SYNC_ACTOR_RIDER_FIRE => return g.flags <= 1 and g.action == 0 and boolean and data.rider_fire.behavior_class == 0x6d83dc and data.rider_fire.mount_slot < p.SYNC_MAX_ACTORS and data.rider_fire.mount_generation != 0 and v.finite(data.rider_fire.cooldown),
         p.SYNC_ACTOR_RYLOTH_FIGHTER_DEATH => return clean and boolean and g.character == 381 and zeros(&data.storage),
         p.SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH => return clean and boolean and g.character == 417 and zeros(&data.storage),
-        p.SYNC_ACTOR_FORCE_ELIGIBILITY => return (g.flags <= 2 or (g.flags == 3 and (g.character == 321 or g.character == 333)) or
-            (g.flags == 4 and (g.character == 181 or g.character == 184))) and g.action == 0 and boolean and
-            @import("force_primary_target.zig").valid(g.flags, g.value, std.mem.bytesToValue(@import("force_primary_target.zig").Target, data.storage[0..16])),
+        p.SYNC_ACTOR_FORCE_ELIGIBILITY => if (g.flags == 5)
+            return g.action == 0 and g.value == 1 and (g.character == 321 or g.character == 333) and zeros(data.storage[4..])
+        else
+            return (g.flags <= 2 or (g.flags == 3 and (g.character == 321 or g.character == 333)) or
+                (g.flags == 4 and (g.character == 181 or g.character == 184))) and g.action == 0 and boolean and
+                @import("force_primary_target.zig").valid(g.flags, g.value, std.mem.bytesToValue(@import("force_primary_target.zig").Target, data.storage[0..16])),
         p.SYNC_ACTOR_TUBE_CONTACT => return g.flags <= 3 and g.action == 0 and boolean and
             (if (g.flags == 2) zeros(&data.storage) else v.finite(data.tube_position)),
         p.SYNC_ACTOR_PROJECTILE_BRANCH => return g.action == 0 and data.projectile_branch[1] != 0 and
             ((g.flags == 0 and g.character == 184 and g.value >= 0 and g.value <= 2) or
-                (g.flags == 1 and (g.character == 156 or g.character == 188) and g.value == 1) or
+                (g.flags == 1 and (g.character == 156 or g.character == 184 or g.character == 188) and g.value == 1) or
                 (g.flags == 2 and (g.character == 184 or g.character == 156) and boolean) or
                 (g.flags == 3 and g.value == 1 and (((g.character == 400 or g.character == 428) and data.projectile_branch[1] == 10) or
                     ((g.character == 326 or g.character == 356) and data.projectile_branch[1] == 2)))),

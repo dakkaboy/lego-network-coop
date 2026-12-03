@@ -7,6 +7,7 @@ pub extern fn force_request_action_thunk() void;
 pub extern fn force_request_available_thunk() void;
 pub extern fn force_request_first_target_thunk() void;
 pub extern fn force_release_expired_thunk() void;
+pub extern fn force_throw_admission_thunk() void;
 export var force_release_expired_continue: usize = 0x84adcf;
 export var force_release_wait: usize = 0x84b298;
 export var force_request_eligible_continue: usize = 0x84bc9d;
@@ -20,7 +21,7 @@ export const force_request_first_target_continue: usize = 0x84bd13;
 export const force_request_first_target_skip: usize = 0x84bd21;
 pub export var clonewars_force_eligibility_debug: [5][4]u32 = @splat(@splat(0));
 
-const Stage = enum(u16) { area, action, available, release_expired, first_target };
+const Stage = enum(u16) { area, action, available, release_expired, first_target, throw_admission };
 pub export fn force_request_begin(actor: usize) c_int {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
@@ -29,10 +30,12 @@ pub export fn force_request_begin(actor: usize) c_int {
         s.read(u32, actor + 0x50) & 0x200 == 0) return 0;
     const gate = @import("cadence_gate.zig");
     const clock = s.read(u32, 0xfb4b6c);
-    const owner = gate.labForceRequestAdmission(clock) orelse return 0;
-    if (s.entities_resolve_reference(&owner) != actor or !s.live(&lease)) return 0;
-    if (gate.labForceRequestOwner(clock) != null) return 1;
-    return if (gate.labForceRequestFollowedByCompanion(clock)) -1 else 0;
+    if (gate.labForceRequestAdmission(clock)) |owner| {
+        if (s.entities_resolve_reference(&owner) != actor or !s.live(&lease)) return 0;
+        if (gate.labForceRequestOwner(clock) != null) return 1;
+        if (gate.labForceRequestFollowedByCompanion(clock)) return -1;
+    }
+    return if (gate.labCompanionMovesWithoutForceRequest(clock)) -1 else 0;
 }
 
 pub fn eligible(actor: usize, stage: Stage, local: bool) bool {
@@ -84,14 +87,15 @@ pub export fn force_request_first_target(actor: usize, target: usize) usize {
     {
         const primary = @import("force_primary_target.zig");
         const clock = s.read(u32, 0xfb4b6c);
-        var reference: primary.Target = if (s.journal.host != 0) primary.describe(target, clock) else .{ .clock = clock };
+        const local_target = if (primary.usable(target)) target else 0;
+        var reference: primary.Target = if (s.journal.host != 0) primary.describe(local_target, clock) else .{ .clock = clock };
         const index = @backingInt(Stage.first_target);
-        const accepted = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, index, 0, @intFromBool(target != 0), @ptrCast(&reference), &clonewars_force_eligibility_debug[index]);
+        const accepted = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, index, 0, @intFromBool(local_target != 0), @ptrCast(&reference), &clonewars_force_eligibility_debug[index]);
         if (accepted == 0 or !s.live(&lease)) return 0;
-        if (s.journal.host != 0) return target;
-        if (target != 0 and (reference.kind == .none or reference.kind == .unbound)) return target;
+        if (s.journal.host != 0) return local_target;
+        if (local_target != 0 and (reference.kind == .none or reference.kind == .unbound)) return local_target;
         const expected = primary.resolve(reference);
-        if (expected != 0 and s.live(&lease)) return expected;
+        if (primary.usable(expected) and s.live(&lease)) return expected;
     } else {
         if (!eligible(actor, .first_target, target != 0)) return 0;
         if (target != 0) return target;
@@ -136,6 +140,40 @@ pub export fn force_release_expired(actor: usize, status: u32) c_int {
     }
     const stage = @backingInt(Stage.release_expired);
     return @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, stage, 0, expired, null, &clonewars_force_eligibility_debug[stage]);
+}
+
+export const force_throw_continue: usize = 0x7bf8d9;
+export const force_throw_decline: usize = 0x7bf8a8;
+pub export var clonewars_force_throw_debug: [4]u32 = @splat(0);
+
+pub export fn force_throw_admission(actor: usize, caster: usize, status: u32) c_int {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    const accepted: c_int = @intFromBool(@popCount(status & 0x500) == 1);
+    var lease: s.Lease = undefined;
+    if (!s.ready(&lease) or !s.valid(actor, 0x1440) or !s.valid(caster, 0x1440) or
+        s.read(u32, caster + 0x50) & 0x200 == 0) return accepted;
+    const caster_type = s.read(u16, caster + 0xdc0);
+    const level = s.journal.frame.?.level;
+    const scoped = (level == 71 and caster_type == 181 and s.read(f32, caster + 0x28) > 5.5) or
+        (level == 73 and caster_type == 184 and s.read(f32, caster + 0x2c) > 32);
+    if (!scoped) return accepted;
+    const character = s.read(u16, actor + 0xdc0);
+    if (character != 321 and character != 333) return accepted;
+    const stage = @backingInt(Stage.throw_admission);
+    const frame = s.journal.frame.?;
+    var context = [4]u32{ s.read(u32, 0xfb4b6c), 0, 0, 0 };
+    if (s.journal.host != 0) {
+        if (accepted == 0) return 0;
+    } else {
+        const cursor = s.fire_task_cursor;
+        if (cursor >= frame.fire_task_gate_count) return 0;
+        const entry = &frame.fire_task_gates[cursor];
+        if (entry.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or entry.flags != stage) return 0;
+        const identity = s.reference(entry);
+        if (s.entities_resolve_reference(&identity) != actor or !s.live(&lease)) return 0;
+    }
+    return @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, stage, 0, accepted, @ptrCast(&context), &clonewars_force_throw_debug);
 }
 
 fn bridge(comptime label: []const u8, comptime skip: []const u8, comptime replay: []const u8) []const u8 {
@@ -242,4 +280,37 @@ comptime {
         \\    jmp *_force_request_first_target_continue
     );
     asm (bridge("force_release_expired", "force_release_wait", ""));
+    asm (
+        \\.text
+        \\.globl _force_throw_admission_thunk
+        \\_force_throw_admission_thunk:
+        \\    pushfl
+        \\    pushal
+        \\    movl %esp,%edx
+        \\    subl $544,%esp
+        \\    andl $-16,%esp
+        \\    movl %edx,512(%esp)
+        \\    fxsave (%esp)
+        \\    fninit
+        \\    movl $0x1f80,516(%esp)
+        \\    ldmxcsr 516(%esp)
+        \\    cld
+        \\    subl $4,%esp
+        \\    pushl 28(%edx)
+        \\    pushl 68(%edx)
+        \\    movl 4(%edx),%eax
+        \\    pushl 4(%eax)
+        \\    call _force_throw_admission
+        \\    addl $16,%esp
+        \\    fxrstor (%esp)
+        \\    movl 512(%esp),%esp
+        \\    testl %eax,%eax
+        \\    jz 1f
+        \\    popal
+        \\    popfl
+        \\    jmp *_force_throw_continue
+        \\1:  popal
+        \\    popfl
+        \\    jmp *_force_throw_decline
+    );
 }
