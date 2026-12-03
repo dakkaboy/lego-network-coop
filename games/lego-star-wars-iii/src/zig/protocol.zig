@@ -851,6 +851,7 @@ pub const SYNC_ACTOR_SCRIPT_SHOOT_VISIBILITY: c_int = 13;
 pub const SYNC_ACTOR_PRIMARY_PERCEPTION: c_int = 14;
 pub const SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET: u16 = 1;
 pub const SYNC_PERCEPTION_SCRIPT_ASSIGNED_TARGET: u16 = 2;
+pub const SYNC_PERCEPTION_PAIRED_ACTION_TARGET: u16 = 3;
 pub const SYNC_ACTOR_SPELLIT_ADMISSION: c_int = 15;
 pub const SYNC_ACTOR_HAZARD_DEATH: c_int = 16;
 pub const SYNC_ACTOR_RIDER_FIRE: c_int = 17;
@@ -926,6 +927,7 @@ pub const SYNC_PHYSICS_RTS_VISIBILITY: c_int = 23;
 pub const SYNC_PHYSICS_EFFECT_STEP: c_int = 24;
 pub const SYNC_PHYSICS_EFFECT_REST: c_int = 25;
 pub const SYNC_PHYSICS_BLUE_SHADOW_BLAST: c_int = 26;
+pub const SYNC_PHYSICS_SHOCK_BLAST: c_int = 27;
 
 pub const enum_SyncPhysicsChoiceKind = c_int;
 
@@ -955,7 +957,7 @@ pub const SYNC_PROFILE_BYTES = @as(c_int, 0xb5c0);
 
 pub const SYNC_LAYOUT_VERSION = @as(c_int, 55);
 
-pub const SYNC_WIRE_VERSION = @as(c_int, 233);
+pub const SYNC_WIRE_VERSION = @as(c_int, 236);
 
 pub const SYNC_NATIVE_SPAN_PLAN_MASK = @as(c_uint, 7);
 

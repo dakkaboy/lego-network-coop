@@ -288,6 +288,12 @@ pub fn main() void {
     put(receiver + 0x24, second_receiver);
     put(scene + 0x30, second_receiver);
     put(scene + 0x44, 2);
+    const malformed_body = second_body + 0xc1;
+    @memcpy(@as([*]u8, @ptrFromInt(malformed_body))[0..0xa0], @as([*]const u8, @ptrFromInt(second_body))[0..0xa0]);
+    put(malformed_body + 0x28, second_receiver);
+    put(second_receiver + 0x1a0, malformed_body);
+    check(@src(), level.source(body, &support_key) and level.resolve(support_key[0], support_key[1]) == body);
+    put(second_receiver + 0x1a0, second_body);
     check(@src(), !level.source(body, &support_key) and level.resolve(support_key[0], support_key[1]) == 0);
     const origins = @import("zillo_support_origin.zig");
     var first: origins.Origin = .{ .clock = 268, .actor_slot = 3, .generation = 28, .throw_slot = 0, .model = 5 };

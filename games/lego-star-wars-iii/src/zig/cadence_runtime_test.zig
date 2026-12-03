@@ -429,7 +429,7 @@ export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_in
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 66);
+    check(@src(), patches.len == 68);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -1460,6 +1460,41 @@ fn blueShadowPlayerProjectileContact(level: i32, character: u16, id: u32) void {
     check(@src(), hit(actor, body) == 1 and hit(actor, body) == 0);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
+fn geonosisOwnerlessImpact(character: i16, damage: u32, effect: u32) void {
+    const contact = @import("projectile_actor_branch.zig").projectile_contact;
+    mode = 58;
+    setup();
+    frame.level = 79;
+    win.store(i16, actor + 0xdc0, character);
+    win.store(i16, other + 0xdc0, if (character == 326) 356 else character);
+    win.store(u32, 0xfb4b6c, 702);
+    const hit = [6]u32{ 0, actor, damage, effect, 0, 0 };
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), contact(actor, body, &.{ 0, actor, damage, effect, 0, 1 }) == 1 and frame.fire_task_gate_count == 0);
+    check(@src(), contact(actor, body, &hit) == 1 and frame.fire_task_gate_count == 1);
+    check(@src(), @import("fire_validation.zig").valid(&frame.fire_task_gates[0]));
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    win.store(u32, 0xfb4b6c, 701);
+    check(@src(), contact(actor, body, &hit) == 0 and s.fire_task_cursor == 0);
+    win.store(u32, 0xfb4b6c, 702);
+    check(@src(), contact(other, body, &.{ 0, other, damage, effect, 0, 0 }) == 0 and s.fire_task_cursor == 0);
+    check(@src(), contact(actor, body, &hit) == 1 and s.fire_task_cursor == 1);
+    check(@src(), contact(actor, body, &hit) == 0 and s.fire_task_cursor == 1);
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+}
 fn forceReleaseCountdown(level: i32) void {
     const expired = @import("force_request.zig").force_release_expired;
     const eligible = @import("force_request.zig").eligible;
@@ -1919,16 +1954,18 @@ fn blueShadowPadmeSupport() void {
         if (followed_by_jar_jar) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
-    for (0..6) |variant| {
+    for (0..8) |variant| {
         const trailing = variant == 1;
-        const rex = variant == 5;
+        const rookies = variant >= 6;
+        const rex = variant >= 5;
         const follows_manager_checks = variant >= 3;
-        const admitted: c_int = @intFromBool(variant >= 4);
-        frame.level = if (rex) 71 else 74;
+        const admitted: c_int = @intFromBool(variant == 4 or variant == 5 or variant == 7);
+        frame.level = if (rookies) 16 else if (rex) 71 else 74;
         win.store(i16, actor + 0xdc0, if (rex) 156 else 188);
         win.store(i16, other + 0xdc0, switch (variant) {
             3 => 184,
             4, 5 => 181,
+            6, 7 => 163,
             else => 199,
         });
         const prior_kind: u32 = if (variant == 2) p.SYNC_ACTOR_SPELLIT_ADMISSION else p.SYNC_ACTOR_SPELLIT_QUERY;
@@ -1950,6 +1987,11 @@ fn blueShadowPadmeSupport() void {
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
         _ = gate.apply(actor, prior_kind, stage, 0, 0, state, &debug);
         if (!trailing) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        if (variant == 7) {
+            check(@src(), fault == 14 and ci.cadence_finish() == 0 and ci.cadence_abort_frame(&lease) != 0);
+            fault = 0;
+            continue;
+        }
         if (follows_manager_checks) for ([_]u16{ 4, 5 }) |eligibility| {
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, eligibility, 0, admitted, @ptrCast(&admission), &debug);
         };
@@ -2128,6 +2170,144 @@ fn blueShadowNativeOpponent(assigned: bool) void {
     win.store(u8, model + 0xdde, 1);
     check(@src(), select(actor, model) == model and frame.fire_task_gate_count == before_revive + 1);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+}
+
+fn rookiesGonkFireTask() void {
+    mode = 58;
+    setup();
+    frame.level = 16;
+    win.store(u16, actor + 0xdc0, 343);
+    win.store(u16, actor + 0x2f4, 92);
+    win.store(u16, other + 0xdc0, 415);
+    win.store(usize, actor + 0x75c, other);
+    win.store(u16, task + 4, p.SYNC_FIRE_TASK_QUEUES_SHOT);
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    var delta: f32 = 0.016;
+    const scenarios = [_]struct { host_action: u16, guest_action: u16, host_allowed: c_int = 0, coupled: bool = true, matches: bool = false }{
+        .{ .host_action = 130, .guest_action = 10, .matches = true },
+        .{ .host_action = 10, .guest_action = 130, .matches = true },
+        .{ .host_action = 130, .guest_action = 10, .host_allowed = 1, .matches = true },
+        .{ .host_action = 10, .guest_action = 130, .host_allowed = 1, .matches = true },
+        .{ .host_action = 130, .guest_action = 10, .coupled = false },
+        .{ .host_action = 130, .guest_action = 10, .host_allowed = 1, .coupled = false },
+        .{ .host_action = 10, .guest_action = 129 },
+    };
+    for (scenarios) |scenario| {
+        client = false;
+        token.release += 1;
+        win.store(usize, other + 0x75c, actor);
+        win.store(u16, task + 6, scenario.host_action);
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+        check(@src(), cb.cadence_apply_fire_task_gate(actor, task, scenario.host_allowed, &delta) == scenario.host_allowed);
+        check(@src(), frame.fire_task_gate_count == 1 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+        client = true;
+        token.release += 1;
+        win.store(u16, task + 6, scenario.guest_action);
+        if (!scenario.coupled) win.store(usize, other + 0x75c, 0);
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        const guest_allowed = @intFromBool(scenario.host_allowed == 0);
+        check(@src(), cb.cadence_apply_fire_task_gate(actor, task, guest_allowed, &delta) == (if (scenario.matches) scenario.host_allowed else 0));
+        check(@src(), win.load(u16, task + 6) == scenario.guest_action);
+        if (scenario.matches) {
+            check(@src(), fault == 0 and ci.cadence_finish() != 0);
+        } else {
+            check(@src(), fault == 14 and ci.cadence_finish() == 0);
+        }
+        check(@src(), ci.cadence_abort_frame(&lease) != 0);
+    }
+}
+
+fn rookiesPerceptionOrder() void {
+    mode = 58;
+    setup();
+    frame.level = 16;
+    win.store(u16, actor + 0xdc0, 344);
+    win.store(u16, other + 0xdc0, 344);
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    var first = std.mem.zeroes(p.SyncPrimaryPerceptionState);
+    var second = first;
+    first.clock = 3882;
+    first.target_slot = 101;
+    second.clock = 3882;
+    second.target_slot = 102;
+    var debug: [4]u32 = @splat(0);
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    _ = gate.apply(actor, p.SYNC_ACTOR_PRIMARY_PERCEPTION, 0, 0, 0, @ptrCast(&first), &debug);
+    _ = gate.apply(other, p.SYNC_ACTOR_PRIMARY_PERCEPTION, 0, 0, 0, @ptrCast(&second), &debug);
+    check(@src(), frame.fire_task_gate_count == 2 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    for ([_]bool{ true, false }) |same_clock| {
+        token.release += 1;
+        var perception = std.mem.zeroes(p.SyncPrimaryPerceptionState);
+        perception.clock = if (same_clock) 3882 else 3883;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        _ = gate.apply(other, p.SYNC_ACTOR_PRIMARY_PERCEPTION, 0, 0, 0, @ptrCast(&perception), &debug);
+        if (same_clock) {
+            check(@src(), s.fire_task_cursor == 0 and perception.target_slot == 102 and fault == 0);
+            _ = gate.apply(actor, p.SYNC_ACTOR_PRIMARY_PERCEPTION, 0, 0, 0, @ptrCast(&perception), &debug);
+            check(@src(), s.fire_task_cursor == 2 and perception.target_slot == 101 and ci.cadence_finish() != 0);
+        } else {
+            check(@src(), fault == 14 and ci.cadence_finish() == 0);
+        }
+        check(@src(), ci.cadence_abort_frame(&lease) != 0);
+    }
+}
+
+fn pairedActionTarget() void {
+    mode = 58;
+    setup();
+    frame.level = 16;
+    put(0xfb4940, actor);
+    defer put(0xfb4940, 0);
+    win.store(u16, actor + 0xdc0, 156);
+    win.store(u16, other + 0xdc0, 344);
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    const select = cp.cadence_paired_action_target;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), select(actor, other) == other and select(actor, 0) == 0);
+    check(@src(), frame.fire_task_gate_count == 2 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+    for (frame.fire_task_gates[0..2]) |*entry| {
+        check(@src(), entry.kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and entry.flags == p.SYNC_PERCEPTION_PAIRED_ACTION_TARGET);
+        check(@src(), @import("fire_validation.zig").valid(entry));
+    }
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), select(actor, 0) == other and select(actor, other) == 0);
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+
+    token.release += 1;
+    win.store(u8, other + 0x54, 1);
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), select(actor, other) == 0 and fault == 14);
+    check(@src(), ci.cadence_finish() == 0 and ci.cadence_abort_frame(&lease) != 0);
 }
 
 fn blueShadowReleasedAim() void {
@@ -2589,6 +2769,9 @@ pub fn main() void {
     arenaRunRandomAbi();
     rylothFighterDeath();
     geonosisVehicleDeath();
+    geonosisOwnerlessImpact(428, 10, 0);
+    geonosisOwnerlessImpact(400, 10, 0);
+    geonosisOwnerlessImpact(326, 2, 0x1fbf);
     hiddenEnemyForceEligibility();
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
@@ -2745,6 +2928,9 @@ fn arenaRunRandomChecks() void {
     blueShadowCompanionMotionOrder(74);
     blueShadowNativeOpponent(false);
     blueShadowNativeOpponent(true);
+    pairedActionTarget();
+    rookiesPerceptionOrder();
+    rookiesGonkFireTask();
     blueShadowDroidMotionOrder(321, false, false);
     blueShadowDroidMotionOrder(333, true, false);
     blueShadowDroidMotionOrder(337, true, false);

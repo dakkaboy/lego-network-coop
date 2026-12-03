@@ -60,6 +60,7 @@ fn resolveInput(entry: *const p.SyncModelInput) usize {
     return entities_resolve_reference(&reference);
 }
 fn combatDroid(level: i32, character: i32) bool {
+    if (level == 16) return character == 344;
     return character == 321 or character == 333 or (level == 70 and character == 337);
 }
 pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) void {
@@ -123,7 +124,7 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
         var replay = state.journal;
         const frame = replay.frame.?;
         if (entry) |head| {
-            if ((frame.level == 29 or frame.level == 70 or frame.level == 71) and resolved != actor and combatDroid(frame.level, local.character) and
+            if ((frame.level == 16 or frame.level == 29 or frame.level == 70 or frame.level == 71) and resolved != actor and combatDroid(frame.level, local.character) and
                 combatDroid(frame.level, head.character) and head.native_clock == local.native_clock)
             {
                 var i = replay.cursor + 1;
@@ -162,9 +163,13 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                 return;
             }
             local.context.actor_76 = e.context.actor_76;
+            // A recruited Legacy trooper can finish action 11 before its peer reaches the model request.
+            const legacy_trooper_motion = frame.level == 104 and resolved == actor and
+                e.character == 170 and raw.character == 170 and e.input_mode == 1 and raw.input_mode == 1 and
+                e.context.action == 0xffff and raw.context.action == 11;
             // These actions take the same path through the model producer. Keep the native action intact.
             if (local.context.actor_4c_mask == 1 and
-                (blueShadowDroidMotion(frame.level, e, &raw) or
+                (legacy_trooper_motion or blueShadowDroidMotion(frame.level, e, &raw) or
                     (frame.level == 64 and hiddenEnemyMotionAction(e.context.action) and hiddenEnemyMotionAction(raw.context.action)) or
                     (frame.level == 73 and e.character == 201 and raw.character == 201 and
                         ((vindiHiddenMotionAction(e.context.action) and vindiHiddenMotionAction(raw.context.action)) or
@@ -176,6 +181,14 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                             (e.context.action == 0xffff and (raw.context.action == 11 or raw.context.action == 20))))))
             {
                 local.context.action = e.context.action;
+            }
+            // After the Vindi cutscene, the B2 can enter action 102 one substate behind.
+            if (frame.level == 73 and resolved == actor and e.character == 333 and raw.character == 333 and
+                e.input_mode == 1 and raw.input_mode == 1 and e.context.actor_4c_mask == 1 and
+                e.context.action == 102 and raw.context.action == 102 and
+                e.context.substate_2fa == 1 and raw.context.substate_2fa == 0)
+            {
+                local.context.substate_2fa = e.context.substate_2fa;
             }
             if (local.context.actor_4c_mask == 0) {
                 local.context.cf4_raw = e.context.cf4_raw;
@@ -211,6 +224,8 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
     s.raw_source_context = raw.context;
     s.canonicalized_fields = mask;
     if (state.journal.host == 0) {
+        if (local.context.substate_2fa != raw.context.substate_2fa)
+            win.store(u8, actor + 0x2fa, @intCast(local.context.substate_2fa));
         if (e.context.actor_4c_mask == 0 and raw.context.cf4_raw != e.context.cf4_raw) {
             win.store(u32, actor + 0xcf4, e.context.cf4_raw);
             state.clonewars_model_visibility_debug[0] +%= 1;

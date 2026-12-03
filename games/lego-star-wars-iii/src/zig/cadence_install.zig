@@ -66,6 +66,9 @@ extern fn spellit_action_matches(usize, i32) u32;
 export var spellit_action100_continue: usize = 0x857cc8;
 export var spellit_action100_skip: usize = 0x858066;
 extern fn spellit_action100_thunk() void;
+export var spellit_sentinel_continue: usize = 0x857cec;
+export var spellit_sentinel_nonempty: usize = 0x857ca1;
+extern fn spellit_sentinel_thunk() void;
 pub export var spellit_manager_force_resume: usize = 0x857e16;
 pub export var spellit_manager_special_resume: usize = 0x857e29;
 extern fn spellit_manager_force_thunk() void;
@@ -78,7 +81,7 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [66]hooks.Patch {
+pub fn patches() [68]hooks.Patch {
     return [_]hooks.Patch{
         .{ .address = 0x99a39b, .expected = "\x33\x8a\x68\x02\x00\x00", .target = @intFromPtr(&@import("barc_suspension.zig").barc_suspension_thunk) },
         .{ .address = 0x9977c9, .expected = "\xe8\xc2\x4a\xff\xff", .target = @intFromPtr(&@import("barc_alignment.zig").barc_alignment_thunk), .opcode = 0xe8 },
@@ -87,6 +90,7 @@ pub fn patches() [66]hooks.Patch {
         .{ .address = 0x449313, .expected = "\xe8\x58\x2d\x10\x00", .target = @intFromPtr(&zillo_support_throw_thunk), .opcode = 0xe8 },
         .{ .address = 0x670def, .expected = "\xe8\x5c\xf2\xff\xff", .target = @intFromPtr(&@import("zillo_support_hooks.zig").zillo_support_register_thunk), .opcode = 0xe8 },
         .{ .address = 0x4395f1, .expected = "\x80\x78\x42\x00\x0f\x84\xf4\x01\x00\x00", .target = @intFromPtr(&rider_fire_visibility_thunk) },
+        .{ .address = 0x857c94, .expected = "\x0f\xb7\x8f\xf4\x02\x00\x00\x66\x83\xf9\xff\x74\x4b", .target = @intFromPtr(&spellit_sentinel_thunk) },
         .{ .address = 0x857cc2, .expected = "\x0f\x84\x9e\x03\x00\x00", .target = @intFromPtr(&spellit_action100_thunk) },
         .{ .address = 0x857e10, .expected = "\x8b\x42\x64\x57\xff\xd0", .target = @intFromPtr(&spellit_manager_force_thunk) },
         .{ .address = 0x857e23, .expected = "\x57\x0f\x95\xc3\xff\xd0", .target = @intFromPtr(&spellit_manager_special_thunk) },
@@ -130,6 +134,7 @@ pub fn patches() [66]hooks.Patch {
         .{ .address = 0x4518ba, .expected = "\xe8\x21\x68\x3a\x00", .target = @intFromPtr(&@import("force_query_observe.zig").force_query_observe_thunk), .opcode = 0xe8 },
         .{ .address = 0x9ddc19, .expected = "\x8b\x86\x64\x01\x00\x00", .target = @intFromPtr(&primary_perception_thunk) },
         .{ .address = 0x899b48, .expected = "\x89\x86\xb8\x00\x00\x00\x85\xc0", .target = @intFromPtr(&script_attack_target_thunk) },
+        .{ .address = 0x875cfb, .expected = "\x8b\xd8\x83\xc4\x3c\x85\xdb", .target = @intFromPtr(&@import("cadence_perception.zig").paired_action_target_thunk) },
         .{ .address = 0x899af9, .expected = "\x83\xbe\xb8\x00\x00\x00\x00", .target = @intFromPtr(&@import("cadence_perception.zig").swamp_script_fallback_thunk) },
         .{ .address = 0x9dde18, .expected = "\x8b\x86\x14\x0e\x00\x00", .target = @intFromPtr(&script_assigned_target_thunk) },
         .{ .address = 0x899ed0, .expected = "\xd9\x44\x24\x14\x8b\x44\x24\x0c", .target = @intFromPtr(&aim_base_input_thunk) },
@@ -166,5 +171,6 @@ comptime {
     asm (@import("spellit_admission_bridge.zig").code(1));
     asm (@import("spellit_admission_bridge.zig").managerCode(false));
     asm (@import("spellit_admission_bridge.zig").managerCode(true));
-    asm (@import("spellit_admission_bridge.zig").action100());
+    asm (@import("spellit_admission_bridge.zig").actionSkip(false));
+    asm (@import("spellit_admission_bridge.zig").actionSkip(true));
 }

@@ -75,12 +75,28 @@ fn fireTask(actor: usize, task: usize, allowed: c_int, delta: *f32) c_int {
         s.failed(&op, actor, null, 5);
         return 0;
     }
-    const action = s.read(u16, task + 6);
+    var action = s.read(u16, task + 6);
     var input = std.mem.zeroes(p.SyncFireTaskState);
     input.repeat = s.read(u8, task + 2);
     input.delta = delta.*;
     input.timers = s.read([4]f32, task + 8);
     input.target = s.read([3]f32, task + 0x20);
+    const frame = s.journal.frame.?;
+    if (s.journal.host == 0 and frame.level == 16 and (action == 10 or action == 130) and flags == p.SYNC_FIRE_TASK_QUEUES_SHOT and
+        s.fire_task_cursor < frame.fire_task_gate_count and s.valid(actor, 0x1440) and
+        s.read(i16, actor + 0xdc0) == 343 and s.read(i16, actor + 0x2f4) == 92)
+    {
+        const mount = s.read(usize, actor + 0x75c);
+        const expected = &frame.fire_task_gates[s.fire_task_cursor];
+        if (s.valid(mount, 0x1440) and s.read(i16, mount + 0xdc0) == 415 and s.read(usize, mount + 0x75c) == actor and
+            expected.kind == p.SYNC_FIRE_TASK_VISIBILITY and expected.flags == flags and
+            (expected.action == 10 or expected.action == 130) and
+            expected.payload.state.repeat == input.repeat and s.entities_resolve_reference(&s.reference(expected)) == actor and s.live(&op))
+        {
+            // Both action IDs reach the same native shot queue for a mounted commando.
+            action = expected.action;
+        }
+    }
     const result = gate.apply(actor, p.SYNC_FIRE_TASK_VISIBILITY, flags, action, allowed, @ptrCast(&input), &s.clonewars_fire_task_gate_debug);
     if (!s.live(&op) or s.journal.failed != 0 or !s.active) return 0;
     if (s.journal.host == 0) {

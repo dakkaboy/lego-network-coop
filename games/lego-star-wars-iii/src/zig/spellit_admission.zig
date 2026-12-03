@@ -4,6 +4,39 @@ const s = @import("cadence_state.zig");
 pub export var clonewars_spellit_admission_debug: [4]u32 = @splat(0);
 pub export var clonewars_spellit_eligibility_debug: [10]u32 = @splat(0);
 pub export var clonewars_spellit_manager_debug: [10]u32 = @splat(0);
+pub export var clonewars_rookies_spellit_skip_count: u32 = 0;
+
+pub export fn spellit_action100_skip_required(actor: usize, native_skip: u32) u32 {
+    if (native_skip != 0) return @intFromBool(spellit_action100_admitted(actor) == 0);
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    var op: s.Lease = undefined;
+    if (!s.ready(&op) or s.journal.host != 0) return 0;
+    const frame = s.journal.frame.?;
+    const cursor = s.fire_task_cursor;
+    if (frame.level != 16 or cursor == 0 or cursor >= frame.fire_task_gate_count or
+        (actor != s.read(usize, 0xfb4940) and actor != s.read(usize, 0xfb4944)) or !s.valid(actor, 0x1440) or
+        s.read(i32, 0xe6afb8) != 100) return 0;
+    const action = s.read(u16, actor + 0x2f4);
+    if (action != 10 and action != 0xffff) return 0;
+    const character = s.read(i16, actor + 0xdc0);
+    if (character != 156 and character != 160) return 0;
+    const previous = &frame.fire_task_gates[cursor - 1];
+    const next = &frame.fire_task_gates[cursor];
+    const clock = s.read(u32, 0xfb4b6c);
+    if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.character != character or previous.payload.character_motion.clock != clock or
+        next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.slot == previous.slot or next.payload.character_motion.clock != clock) return 0;
+    if (s.entities_resolve_reference(&s.reference(previous)) != actor or !s.live(&op)) return 0;
+    const next_actor = s.entities_resolve_reference(&s.reference(next));
+    if (!s.live(&op) or next_actor == actor or !s.valid(next_actor, 0x1440) or s.read(i16, next_actor + 0xdc0) != next.character) return 0;
+    // At action 100 the host skips the manager and moves on to the next actor.
+    for (frame.fire_task_gates[cursor..frame.fire_task_gate_count]) |*entry| {
+        if (entry.kind == p.SYNC_ACTOR_SPELLIT_ADMISSION and entry.flags >= 4 and entry.slot == previous.slot and
+            entry.generation == previous.generation and entry.payload.state.repeat == clock) return 0;
+    }
+    clonewars_rookies_spellit_skip_count +%= 1;
+    return 1;
+}
 
 pub export fn spellit_action100_admitted(actor: usize) c_int {
     const saved = s.win.GetLastError();

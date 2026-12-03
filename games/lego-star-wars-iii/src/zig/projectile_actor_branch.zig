@@ -1,3 +1,4 @@
+const std = @import("std");
 const p = @import("protocol.zig");
 const s = @import("cadence_state.zig");
 const shot = @import("projectile_types.zig");
@@ -59,6 +60,34 @@ fn branch(actor: usize, object: usize, local: c_int) c_int {
     // Select the native path before it applies damage or creates a follow-up.
     var context: [2]u32 = .{ s.read(u32, 0xfb4b6c), identity.id };
     return @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_PROJECTILE_BRANCH, 0, 0, local, @ptrCast(&context), &clonewars_projectile_actor_branch_debug);
+}
+
+pub export fn projectile_contact(actor: usize, object: usize, args: *const [6]u32) c_int {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    var lease: s.Lease = undefined;
+    if (!s.ready(&lease) or s.journal.frame.?.level != 79 or !s.valid(actor, 0x1440)) return projectile_player_hit(actor, object);
+    const character = s.read(i16, actor + 0xdc0);
+    const is_rts_impact = switch (character) {
+        400, 428 => std.mem.eql(u32, args, &.{ 0, @intCast(actor), 10, 0, 0, 0 }),
+        326, 356 => std.mem.eql(u32, args, &.{ 0, @intCast(actor), 2, 0x1fbf, 0, 0 }),
+        else => false,
+    };
+    if (!is_rts_impact) return projectile_player_hit(actor, object);
+
+    // This RTS impact has no attacker or projectile ID. Match the native victim and clock before HIT.
+    var context = [2]u32{ s.read(u32, 0xfb4b6c), args[2] };
+    if (s.journal.host == 0) {
+        const frame = s.journal.frame.?;
+        if (s.fire_task_cursor >= frame.fire_task_gate_count) return 0;
+        const next = &frame.fire_task_gates[s.fire_task_cursor];
+        const slot = s.entities_slot(actor);
+        if (next.kind != p.SYNC_ACTOR_PROJECTILE_BRANCH or next.flags != 3 or slot < 0 or
+            next.slot != @as(u32, @intCast(slot)) or next.generation != s.entities_observed_generation(actor) or
+            next.payload.projectile_branch[0] != context[0] or next.payload.projectile_branch[1] != context[1]) return 0;
+    }
+    const allowed = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_PROJECTILE_BRANCH, 3, 0, 1, @ptrCast(&context), &clonewars_projectile_actor_branch_debug);
+    return if (s.live(&lease) and s.journal.failed == 0) allowed else 0;
 }
 
 pub export fn projectile_player_hit(actor: usize, object: usize) c_int {
@@ -140,10 +169,12 @@ comptime {
         \\    movl $0x1f80,516(%esp)
         \\    ldmxcsr 516(%esp)
         \\    cld
-        \\    subl $8,%esp
+        \\    subl $4,%esp
+        \\    leal 36(%edx),%eax
+        \\    pushl %eax
         \\    pushl 0(%edx)
         \\    pushl 4(%edx)
-        \\    call _projectile_player_hit
+        \\    call _projectile_contact
         \\    addl $16,%esp
         \\    fxrstor (%esp)
         \\    movl 512(%esp),%esp
