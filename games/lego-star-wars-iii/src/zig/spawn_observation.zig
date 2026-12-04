@@ -104,7 +104,7 @@ fn producerFinish(r: *ProducerRecord, result: u32) void {
     for (counters, &r.after) |offset, *value| value.* = obs.word(r.producer +% offset);
     obs.publish(&clonewars_producer_observer[(r.id -% 1) % 4096], r);
 }
-const Scope = struct { machine: Machine, previous: State, restore_mask: u8, kind: Kind, args: [12]u32, caller: u32, result: u32, tracing: bool, context_bound: bool, previous_context: Identity, identity: Identity, birth: BirthRecord, producer: ProducerRecord };
+const Scope = struct { sdk_sequence: u32 = 0, machine: Machine, previous: State, restore_mask: u8, kind: Kind, args: [12]u32, caller: u32, result: u32, tracing: bool, context_bound: bool, previous_context: Identity, identity: Identity, birth: BirthRecord, producer: ProducerRecord };
 fn restore(s: *Scope) void {
     if (s.context_bound) {
         _ = entities_set_spawn_context(s.previous_context);
@@ -216,7 +216,7 @@ fn run(s: *Scope) u32 {
                 current.observation = r.id;
                 s.restore_mask = 1;
             }
-            s.previous_context = entities_set_spawn_context(spawnIdentity(s.caller, a[11]));
+            s.previous_context = entities_set_spawn_context(if (s.sdk_sequence == 0) spawnIdentity(s.caller, a[11]) else .{ .site = 0x45638, .source = .{ .producer = 0x53444b01, .serial = s.sdk_sequence } });
             s.context_bound = true;
         },
         .produce => if (s.tracing) {
@@ -275,10 +275,21 @@ fn run(s: *Scope) u32 {
     s.machine.restore();
     return s.result;
 }
+pub fn sdkSpawn(character: u32, position: *const [3]f32, sequence: u32) usize {
+    if (originals[0] == 0 or sequence == 0) return 0;
+    var request: Scope = undefined;
+    request.machine.capture();
+    request.kind = .birth;
+    request.args = .{ character, @intFromPtr(position), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xffffffff };
+    request.caller = 0;
+    request.sdk_sequence = sequence;
+    return run(&request);
+}
 fn birthHook(a0: u32, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32, a6: u32, a7: u32, a8: u32, a9: u32, a10: u32, a11: u32) callconv(.c) u32 {
     var s: Scope = undefined;
     s.machine.capture();
     s.kind = .birth;
+    s.sdk_sequence = 0;
     s.args = .{ a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 };
     s.caller = @truncate(@returnAddress());
     return run(&s);

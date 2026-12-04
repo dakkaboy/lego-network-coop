@@ -198,6 +198,44 @@ pub fn main() void {
     arenaRope(&token);
     swampPeriscope(&token);
     swampDroidModel(&token);
+    sdkVetoReplay(&token);
+}
+
+fn sdkVetoReplay(token: *const s.Token) void {
+    const callbacks = struct {
+        fn allow(_: ?*anyopaque) callconv(.c) c_int {
+            return 0;
+        }
+        fn veto(_: ?*anyopaque) callconv(.c) c_int {
+            return 1;
+        }
+        fn guest(_: ?*anyopaque) callconv(.c) c_int {
+            @panic("guest invoked the host SDK callback");
+        }
+    };
+    const input = @import("tick_input.zig");
+    const identity = 0x1234567887654321;
+    phase = 1;
+    check(@src(), input.native_tick_begin(frame, 1, token) == 1);
+    phase = 2;
+    check(@src(), s.sdkVeto(identity, callbacks.allow, null) == 0);
+    check(@src(), s.sdkVeto(identity, callbacks.veto, null) == 1);
+    check(@src(), input.native_tick_finish() == 1 and frame.tick_gate_count == 3);
+    const gates = frame.tick_gates[0..3];
+    check(@src(), gates[0].value == 2 and s.valid.streamValid(gates));
+    check(@src(), !s.valid.streamValid(gates[0..2]) and !s.valid.streamValid(gates[1..3]));
+    phase = 1;
+    check(@src(), input.native_tick_begin(frame, 0, token) == 1);
+    phase = 2;
+    check(@src(), s.sdkVeto(identity, callbacks.guest, null) == 0);
+    check(@src(), s.sdkVeto(identity, callbacks.guest, null) == 1 and input.native_tick_finish() == 1);
+    const previous_faults = faults;
+    phase = 1;
+    check(@src(), input.native_tick_begin(frame, 0, token) == 1);
+    phase = 2;
+    check(@src(), s.sdkVeto(identity, callbacks.guest, null) == 0);
+    check(@src(), s.sdkVeto(identity ^ 1, callbacks.guest, null) == 0);
+    check(@src(), input.native_tick_finish() == 0 and faults == previous_faults + 1);
 }
 
 extern fn swamp_periscope_result(usize, u32) u32;

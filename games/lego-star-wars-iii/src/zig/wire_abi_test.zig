@@ -5,7 +5,8 @@ comptime {
     _ = @import("abi_probe.zig");
 }
 pub fn main() void {
-    check(@src(), @sizeOf(usize) == 4 and p.SYNC_LAYOUT_VERSION == 55 and p.SYNC_WIRE_VERSION == 236);
+    sdkSpawnWire();
+    check(@src(), @sizeOf(usize) == 4 and p.SYNC_LAYOUT_VERSION == 55 and p.SYNC_WIRE_VERSION == 240);
     const expected = [_]u32{
         1935308937,
         1663980093,
@@ -66,4 +67,55 @@ pub fn main() void {
     };
     for (expected, 0..) |value, index| check(@src(), clonewars_zig_wire_abi(@intCast(index)) == value);
     check(@src(), clonewars_zig_wire_abi(expected.len) == 0);
+}
+
+fn sdkSpawnWire() void {
+    const sites = @import("tick_sites.zig");
+    const validation = @import("tick_validation.zig");
+    var gates = [_]p.SyncTickGate{
+        .{ .site = sites.SDK_SPAWN, .clock = 42, .value = 184 },
+        .{ .site = sites.SDK_SPAWN + 1, .clock = 42, .value = @bitCast(@as(f32, 1.6)) },
+        .{ .site = sites.SDK_SPAWN + 2, .clock = 42, .value = @bitCast(@as(f32, 0.1)) },
+        .{ .site = sites.SDK_SPAWN + 3, .clock = 42, .value = @bitCast(@as(f32, 0.25)) },
+        .{ .site = sites.SDK_SPAWN_RESULT, .clock = 42, .value = 1 },
+    };
+    check(@src(), validation.streamValid(&gates));
+    check(@src(), !validation.streamValid(gates[0..3]));
+    gates[0].value = 600;
+    check(@src(), !validation.streamValid(&gates));
+    gates[0].value = 184;
+    gates[1].value = 0x7f800000;
+    check(@src(), !validation.streamValid(&gates));
+
+    var collider = [_]p.SyncTickGate{
+        .{ .site = sites.SDK_COLLIDER, .clock = 42, .value = 0x97c4f3c4 },
+        .{ .site = sites.SDK_COLLIDER + 1, .clock = 42, .value = 0x1b132d05 },
+        .{ .site = sites.SDK_COLLIDER + 2, .clock = 42, .value = 1 },
+    };
+    check(@src(), validation.streamValid(&collider));
+    check(@src(), !validation.streamValid(collider[0..2]));
+    collider[2].value = 2;
+    check(@src(), !validation.streamValid(&collider));
+    collider[2].value = 0;
+    check(@src(), validation.streamValid(&collider));
+    collider[0].value = 0;
+    collider[1].value = 0;
+    check(@src(), !validation.streamValid(&collider));
+
+    var environment = [_]p.SyncTickGate{
+        .{ .site = sites.SDK_ENVIRONMENT, .clock = 47, .value = 0x97c4f3c4 },
+        .{ .site = sites.SDK_ENVIRONMENT + 1, .clock = 47, .value = 0x1b132d05 },
+        .{ .site = sites.SDK_ENVIRONMENT + 2, .clock = 47, .value = 17 },
+        .{ .site = sites.SDK_ENVIRONMENT + 3, .clock = 47, .value = @bitCast(@as(f32, 1.25)) },
+        .{ .site = sites.SDK_ENVIRONMENT + 4, .clock = 47, .value = @bitCast(@as(f32, 0.35)) },
+        .{ .site = sites.SDK_ENVIRONMENT + 5, .clock = 47, .value = @bitCast(@as(f32, 3.75)) },
+        .{ .site = sites.SDK_ENVIRONMENT + 6, .clock = 47, .value = 1 },
+    };
+    check(@src(), validation.streamValid(&environment));
+    check(@src(), !validation.streamValid(environment[0..6]));
+    environment[2].value = 0;
+    check(@src(), !validation.streamValid(&environment));
+    environment[2].value = 17;
+    environment[4].value = 0x7f800000;
+    check(@src(), !validation.streamValid(&environment));
 }

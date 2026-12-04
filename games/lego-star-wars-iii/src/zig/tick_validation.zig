@@ -45,6 +45,11 @@ const runs = [_]Run{
     .{ .first = s.PACK_GOAL_ACTIVE, .count = s.PACK_GOAL_FIELDS },
     .{ .first = s.PACK_POSE_QUERY, .count = 5, .stride = 5 },
     .{ .first = s.PACK_POSE_COMMIT, .count = 5, .stride = 5 },
+    .{ .first = s.SDK_SPAWN, .count = 4 },
+    .{ .first = s.SDK_VETO, .count = 3 },
+    .{ .first = s.SDK_COLLIDER, .count = 3 },
+    .{ .first = s.SDK_ENVIRONMENT, .count = 7 },
+    .{ .first = s.SDK_GLB_ENVIRONMENT, .count = 7 },
 };
 const rope_runs = [_]Run{
     .{ .first = s.ARENA_ROPE_BASIS, .count = 21 },
@@ -70,6 +75,23 @@ fn angle(bits: u32) bool {
     return value >= -32768 and value <= 32768;
 }
 pub fn gateValid(gate: p.SyncTickGate) bool {
+    if (gate.site == s.SDK_SPAWN) return gate.value < 600;
+    if (gate.site > s.SDK_SPAWN and gate.site < s.SDK_SPAWN_RESULT) {
+        if (!finite(gate.value)) return false;
+        return @abs(@as(f32, @bitCast(gate.value))) <= 8192;
+    }
+    if (gate.site == s.SDK_SPAWN_RESULT) return gate.value <= 1;
+    if (gate.site == s.SDK_VETO) return gate.value != 0;
+    if (gate.site == s.SDK_VETO + 1 or gate.site == s.SDK_VETO + 2) return true;
+    if (gate.site == s.SDK_COLLIDER or gate.site == s.SDK_COLLIDER + 1) return true;
+    if (gate.site == s.SDK_COLLIDER + 2) return gate.value <= 1;
+    for ([_]u32{ s.SDK_ENVIRONMENT, s.SDK_GLB_ENVIRONMENT }) |first| if (gate.site >= first and gate.site < first + 7) return switch (gate.site - first) {
+        0, 1 => true,
+        2 => gate.value != 0,
+        3, 4, 5 => finite(gate.value) and @abs(@as(f32, @bitCast(gate.value))) <= 8192,
+        6 => gate.value <= 1,
+        else => unreachable,
+    };
     if (gate.site >= s.SWAMP_PERISCOPE_QUERY and gate.site < s.SWAMP_PERISCOPE_QUERY + 5) return gate.value <= 1;
     switch (gate.site) {
         s.SWAMP_DROID_MODEL_BRANCH => return gate.value < p.SYNC_MAX_ACTORS,
@@ -202,6 +224,7 @@ pub fn streamValid(gates: []const p.SyncTickGate) bool {
                 if (part.site != run.first + j * run.stride or part.clock != gate.clock or !gateValid(part)) return false;
             }
             if ((gate.site == s.PACK_GOAL_MOVE or gate.site == s.PACK_GOAL_ACTIVE) and gates[i + 9].value & 1 == 0 and gates[i + 8].value != 0) return false;
+            if ((gate.site == s.SDK_COLLIDER or gate.site == s.SDK_ENVIRONMENT or gate.site == s.SDK_GLB_ENVIRONMENT) and gate.value == 0 and gates[i + 1].value == 0) return false;
             i += run.count;
             continue :next;
         };

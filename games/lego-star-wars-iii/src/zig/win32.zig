@@ -37,6 +37,12 @@ pub extern "kernel32" fn TlsGetValue(u32) callconv(.winapi) usize;
 pub extern "kernel32" fn TlsSetValue(u32, usize) callconv(.winapi) i32;
 pub extern "kernel32" fn RaiseException(u32, u32, u32, ?[*]const usize) callconv(.winapi) void;
 pub extern "kernel32" fn GetModuleHandleA(?[*:0]const u8) callconv(.winapi) usize;
+extern "kernel32" fn GetProcAddress(usize, [*:0]const u8) callconv(.winapi) usize;
+
+pub fn coreExport(name: [*:0]const u8) usize {
+    const module = GetModuleHandleA("d3d9.dll");
+    return if (module != 0) GetProcAddress(module, name) else 0;
+}
 
 pub fn accessible(address: usize, length: usize, write: bool) bool {
     if (address == 0 or length > std.math.maxInt(usize) - address) return false;

@@ -82,6 +82,10 @@ fn tickImpl(context: *Context) void {
     }
     if (!@import("sync_preload.zig").tick(context.first)) return;
     if (s.running) s.global_step.ticks +%= 1;
+    if (comptime @hasDecl(@import("root"), "background_loopback")) {
+        const sdk = @import("sdk_spawn.zig");
+        if (s.running and s.global_step.ticks == 1 and (!sdk.tick() or !sdk.colliderTick() or !sdk.environmentTick())) return;
+    }
     api.spawn_observer_flow(1);
     api.combat_observer_flow(1);
     context.machine.restore();

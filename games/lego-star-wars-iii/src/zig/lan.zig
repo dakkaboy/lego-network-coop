@@ -193,8 +193,19 @@ fn connectPeer(request: *const Request, listener: *usize, connection: *usize) i3
     _ = ws.setsockopt(connection.*, 6, 1, &no_delay, 4);
     var peer: [hello.len]u8 = undefined;
     var own = hello;
+    const veto_hooks = win.coreExport("lego_core_veto_hooks_v1");
+    if (veto_hooks != 0) {
+        const installed: *const fn () callconv(.c) u32 = @ptrFromInt(veto_hooks);
+        own[31] ^= @truncate(installed());
+    }
+    const address = win.coreExport("lego_core_collider_fingerprint_v1");
+    if (address != 0) {
+        const fingerprint: *const fn () callconv(.c) u64 = @ptrFromInt(address);
+        const value = fingerprint();
+        for (own[32..40], 0..) |*byte, i| byte.* ^= @truncate(value >> @intCast(i * 8));
+    }
     if (!transfer(connection.*, &own, true, request.generation) or !transfer(connection.*, &peer, false, request.generation)) return ws.WSAGetLastError();
-    if (!std.mem.eql(u8, &peer, &hello)) return 10043;
+    if (!std.mem.eql(u8, &peer, &own)) return 10043;
     if (!state.sessionStatus(request.generation, 3, 0)) return 0;
     if (!exchange(connection.*, request.generation, request.host)) return ws.WSAGetLastError();
     return 0;

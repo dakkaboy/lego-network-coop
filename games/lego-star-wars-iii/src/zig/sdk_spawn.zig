@@ -1,0 +1,212 @@
+const std = @import("std");
+const s = @import("sync_state.zig");
+const t = @import("tick_state.zig");
+const sites = @import("tick_sites.zig");
+const spawn = @import("spawn_observation.zig");
+
+const Request = extern struct { character: u32, position: [3]f32 };
+const EnvironmentRequest = extern struct { template_key: u64, id: u32, position: [3]f32 };
+comptime {
+    std.debug.assert(@sizeOf(EnvironmentRequest) == 24);
+}
+const ProxyTick = *const fn () callconv(.c) void;
+
+var pending: ?Request = null;
+var pending_epoch: u32 = 0;
+var notify: ?ProxyTick = null;
+var core_resolved = false;
+var pending_collider: ?u64 = null;
+var pending_environment: ?struct { request: EnvironmentRequest, site: u32 } = null;
+var notifying = false;
+pub export var clonewars_sdk_collider_debug: [6]u32 = @splat(0);
+pub export var clonewars_sdk_spawn_debug: [8]u32 = @splat(0);
+pub export var clonewars_sdk_environment_debug: [6]u32 = @splat(0);
+
+pub export fn clonewars_sdk_veto_v1(identity: u64, callback: *const fn (?*anyopaque) callconv(.c) c_int, context: ?*anyopaque) callconv(.c) c_int {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    if (s.win.GetCurrentThreadId() != s.tick_thread or !s.running or !s.live()) return 0;
+    return t.sdkVeto(identity, callback, context);
+}
+
+fn valid(request: Request) bool {
+    if (request.character >= 600) return false;
+    for (request.position) |axis| if (!std.math.isFinite(axis) or @abs(axis) > 8192) return false;
+    return true;
+}
+
+pub export fn clonewars_sdk_queue_spawn(request: *const Request) callconv(.c) c_int {
+    if (s.win.GetCurrentThreadId() != s.tick_thread or !s.running or !s.live() or s.core.host == 0) return 0;
+    if (!valid(request.*) or pending != null) return 0;
+    pending = request.*;
+    pending_epoch = s.working.epoch;
+    return 1;
+}
+
+pub export fn clonewars_sdk_queue_collider_v1(key: u64) callconv(.c) c_int {
+    if (s.win.GetCurrentThreadId() != s.tick_thread or !s.running or !s.live() or !t.ready() or !t.host) return 0;
+    if (!notifying or key == 0 or pending_collider != null) return 0;
+    pending_collider = key;
+    return 1;
+}
+
+pub export fn clonewars_sdk_queue_environment_v1(request: *const EnvironmentRequest) callconv(.c) c_int {
+    return queueEnvironment(request, sites.SDK_ENVIRONMENT);
+}
+
+pub export fn clonewars_sdk_queue_glb_environment_v1(request: *const EnvironmentRequest) callconv(.c) c_int {
+    return queueEnvironment(request, sites.SDK_GLB_ENVIRONMENT);
+}
+
+fn queueEnvironment(request: *const EnvironmentRequest, site: u32) c_int {
+    if (s.win.GetCurrentThreadId() != s.tick_thread or !s.running or !s.live() or !t.ready() or !t.host) return 0;
+    if (!notifying or pending_environment != null or request.template_key == 0 or request.id == 0) return 0;
+    for (request.position) |axis| if (!std.math.isFinite(axis) or @abs(axis) > 8192) return 0;
+    pending_environment = .{ .request = request.*, .site = site };
+    return 1;
+}
+
+pub fn environmentTick() bool {
+    var machine: s.Machine = undefined;
+    machine.capture();
+    defer machine.restore();
+    if (!t.ready()) return true;
+    var site: u32 = undefined;
+    var fields: [6]u32 = @splat(0);
+    if (t.host) {
+        const command = pending_environment orelse return true;
+        const request = command.request;
+        site = command.site;
+        pending_environment = null;
+        if (!t.capacity(7, site)) return false;
+        fields = .{ @truncate(request.template_key), @truncate(request.template_key >> 32), request.id, @bitCast(request.position[0]), @bitCast(request.position[1]), @bitCast(request.position[2]) };
+    } else {
+        const first = t.firstExpected() orelse return true;
+        if (first.site != sites.SDK_ENVIRONMENT and first.site != sites.SDK_GLB_ENVIRONMENT) return true;
+        site = first.site;
+    }
+    for (&fields, 0..) |*field, index| field.* = t.decision(site + @as(u32, @intCast(index)), field.*);
+    if (!t.ready()) return false;
+    const result_site = site + 6;
+    if (!t.host) {
+        const receipt = t.firstExpected();
+        if (receipt == null or receipt.?.site != result_site or receipt.?.clock != t.clock() or receipt.?.value > 1) {
+            t.fail(2, result_site, t.clock(), receipt);
+            return false;
+        }
+        if (receipt.?.value == 0) {
+            _ = t.decision(result_site, 0);
+            clonewars_sdk_environment_debug = .{ s.working.epoch, s.working.sequence, fields[2], 0, 0, 0 };
+            return t.ready();
+        }
+    }
+    const request = EnvironmentRequest{
+        .template_key = @as(u64, fields[1]) << 32 | fields[0],
+        .id = fields[2],
+        .position = .{ @bitCast(fields[3]), @bitCast(fields[4]), @bitCast(fields[5]) },
+    };
+    const address = s.win.coreExport(if (site == sites.SDK_GLB_ENVIRONMENT) "lego_core_spawn_glb_environment_v1" else "lego_core_spawn_environment_v1");
+    const apply: ?*const fn (*const EnvironmentRequest) callconv(.c) c_int = if (address == 0) null else @ptrFromInt(address);
+    const result: u32 = @intFromBool(if (apply) |call| call(&request) == 1 else false);
+    const expected = t.decision(result_site, result);
+    clonewars_sdk_environment_debug = .{ s.working.epoch, s.working.sequence, request.id, result, expected, 0 };
+    if (expected != result) t.fail(2, result_site, t.clock(), null);
+    return t.ready();
+}
+
+pub fn colliderTick() bool {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    if (!t.ready()) return true;
+    const site = sites.SDK_COLLIDER;
+    var key: u64 = 0;
+    if (t.host) {
+        key = pending_collider orelse return true;
+        pending_collider = null;
+        if (!t.capacity(3, site)) return false;
+    } else {
+        const first = t.firstExpected() orelse return true;
+        if (first.site != site) return true;
+    }
+    const low = t.decision(site, @truncate(key));
+    const high = t.decision(site + 1, @truncate(key >> 32));
+    key = @as(u64, high) << 32 | low;
+    if (!t.ready() or key == 0) return false;
+    if (!t.host) {
+        const receipt = t.firstExpected();
+        if (receipt == null or receipt.?.site != site + 2 or receipt.?.clock != t.clock() or receipt.?.value > 1) {
+            t.fail(2, site + 2, t.clock(), receipt);
+            return false;
+        }
+        if (receipt.?.value == 0) {
+            _ = t.decision(site + 2, 0);
+            clonewars_sdk_collider_debug = .{ s.working.epoch, s.working.sequence, low, high, 0, 0 };
+            return t.ready();
+        }
+    }
+    const apply_addr = s.win.coreExport("lego_core_apply_live_collider_v1");
+    const apply: ?*const fn (u64) callconv(.c) c_int = if (apply_addr == 0) null else @ptrFromInt(apply_addr);
+    var machine: s.Machine = undefined;
+    machine.capture();
+    const result: u32 = @intFromBool(if (apply) |call| call(key) == 1 else false);
+    machine.restore();
+    const witnessed = t.decision(site + 2, result);
+    clonewars_sdk_collider_debug = .{ s.working.epoch, s.working.sequence, low, high, result, witnessed };
+    if (witnessed != result) t.fail(2, site + 2, t.clock(), null);
+    return t.ready();
+}
+
+// The native tick is the same execution point for the host and guest.
+pub fn tick() bool {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    if (!t.ready()) return true;
+    if (!core_resolved) {
+        core_resolved = true;
+        const address = s.win.coreExport("lego_core_simulation_tick_v1");
+        if (address != 0) notify = @ptrFromInt(address);
+    }
+
+    var request: Request = undefined;
+    if (t.host) {
+        pending_collider = null;
+        pending_environment = null;
+        if (notify) |callback| {
+            notifying = true;
+            defer notifying = false;
+            callback();
+        }
+        if (!t.ready()) return false;
+        request = pending orelse return true;
+        pending = null;
+        if (pending_epoch != s.working.epoch) return true;
+        if (!t.capacity(5, sites.SDK_SPAWN)) return false;
+    } else {
+        const first = t.firstExpected() orelse return true;
+        if (first.site != sites.SDK_SPAWN) return true;
+        if (t.expected(4) == null) {
+            t.fail(2, sites.SDK_SPAWN, t.clock(), first);
+            return false;
+        }
+    }
+
+    const character = t.decision(sites.SDK_SPAWN, if (t.host) request.character else 0);
+    var position: [3]f32 = undefined;
+    for (&position, 0..) |*axis, i| {
+        axis.* = @bitCast(t.decision(sites.SDK_SPAWN + 1 + @as(u32, @intCast(i)), if (t.host) @bitCast(request.position[i]) else 0));
+    }
+    const canonical = Request{ .character = character, .position = position };
+    if (!t.ready() or !valid(canonical)) {
+        t.fail(2, sites.SDK_SPAWN, t.clock(), t.firstExpected());
+        return false;
+    }
+    const actor = spawn.sdkSpawn(character, &position, s.working.sequence);
+    const success: u32 = @intFromBool(actor != 0);
+    const expected = t.decision(sites.SDK_SPAWN_RESULT, success);
+    clonewars_sdk_spawn_debug = .{
+        s.working.epoch,       s.working.sequence,    character,             success,
+        @bitCast(position[0]), @bitCast(position[1]), @bitCast(position[2]), expected,
+    };
+    if (expected != success) t.fail(2, sites.SDK_SPAWN_RESULT, t.clock(), null);
+    return t.ready();
+}

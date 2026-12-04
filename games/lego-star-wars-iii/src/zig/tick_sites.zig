@@ -1,3 +1,9 @@
+pub const SDK_SPAWN: u32 = 0x30000000;
+pub const SDK_SPAWN_RESULT: u32 = SDK_SPAWN + 4;
+pub const SDK_VETO: u32 = SDK_SPAWN + 5;
+pub const SDK_COLLIDER: u32 = SDK_VETO + 3;
+pub const SDK_ENVIRONMENT: u32 = SDK_COLLIDER + 3;
+pub const SDK_GLB_ENVIRONMENT: u32 = SDK_ENVIRONMENT + 7;
 pub const GAME_TIME: u32 = 0xfb4ad4;
 pub const PACK_BEHAVIOR: u32 = 0x462476;
 pub const PACK_BEHAVIOR_TARGET = PACK_BEHAVIOR + 3;

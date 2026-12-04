@@ -7,6 +7,7 @@ pub const Token = @import("cohort_types.zig").Token;
 pub var frame: ?*p.SyncFrame = null;
 pub var token = std.mem.zeroes(Token);
 pub var cursor: u32 = 0;
+pub var sdk_hook_ordinal: u32 = 0;
 pub var early_rts_wait: ?u32 = null;
 pub var active = false;
 pub var host = false;
@@ -109,6 +110,28 @@ pub export fn native_tick_decision(at: u32, local: u32) u32 {
     return result;
 }
 pub const decision = native_tick_decision;
+
+pub fn sdkVeto(identity: u64, callback: *const fn (?*anyopaque) callconv(.c) c_int, context: ?*anyopaque) c_int {
+    if (!ready()) return 0;
+    sdk_hook_ordinal += 1;
+    const ordinal = sdk_hook_ordinal;
+    const sites = consecutive(3, site.SDK_VETO, 1);
+    const values = [3]u32{ ordinal, @truncate(identity), @truncate(identity >> 32) };
+    if (host) {
+        var machine: @import("machine_environment.zig").Environment = undefined;
+        machine.capture();
+        const result = callback(context);
+        machine.restore();
+        if (result != 1 or !ready() or !capacity(sites.len, sites[0])) return 0;
+    } else {
+        const next = firstExpected() orelse return 0;
+        if (next.site != sites[0] or next.value > ordinal) return 0;
+        if (!match(&values, &sites, values.len, true)) return 0;
+    }
+    var recorded: [3]u32 = undefined;
+    run(&values, &sites, &recorded);
+    return @intFromBool(ready());
+}
 pub fn capacity(count: u32, at: u32) bool {
     if (frame.?.tick_gate_count > @as(u32, p.SYNC_MAX_TICK_GATES) - count) {
         fail(1, at, clock(), null);
