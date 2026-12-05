@@ -170,15 +170,19 @@ pub export fn cadence_apply_attack_support(actor: usize, support: *c_int) c_int 
             const next_is_jar = cursor < frame.fire_task_gate_count and movedOnToJarJar(&frame.fire_task_gates[cursor], previous.slot, clock);
             const declined = previous.kind == p.SYNC_ACTOR_SPELLIT_ADMISSION and previous.flags == 3 and
                 previous.action == 0 and previous.value == 0 and previous.payload.state.repeat == clock;
-            const bomb_room = next_is_jar and previous.kind == p.SYNC_ACTOR_CHARACTER_MOTION and
-                previous.payload.character_motion.clock == clock and s.valid(actor, 0x1440) and
-                s.read(f32, actor + 0x24) < -17 and s.read(f32, actor + 0x2c) > 24;
+            const after_motion = next_is_jar and previous.kind == p.SYNC_ACTOR_CHARACTER_MOTION and
+                previous.payload.character_motion.clock == clock and s.valid(actor, 0x1440);
+            const x = if (after_motion) s.read(f32, actor + 0x24) else 0;
+            const z = if (after_motion) s.read(f32, actor + 0x2c) else 0;
+            const bomb_room = after_motion and x < -17 and z > 24;
+            const garden = after_motion and support.* == 3 and x > -12 and x < -6 and z > 14 and z < 20 and
+                s.read(f32, actor + 0x28) > 1 and gate.followedByManagerChecks(frame, cursor, &frame.fire_task_gates[cursor], clock, 0);
             const next_is_anakin = cursor < frame.fire_task_gate_count and matched: {
                 const next = &frame.fire_task_gates[cursor];
                 break :matched next.kind == p.SYNC_ACTOR_CHARACTER_MOTION and next.character == 184 and next.slot != previous.slot and
                     next.payload.character_motion.clock == clock and gate.followedByManagerChecks(frame, cursor, next, clock, 0);
             };
-            if (previous.character == 188 and ((declined and (next_is_jar or next_is_anakin or cursor == frame.fire_task_gate_count)) or bomb_room)) {
+            if (previous.character == 188 and ((declined and (next_is_jar or next_is_anakin or cursor == frame.fire_task_gate_count)) or bomb_room or garden)) {
                 const identity = s.reference(previous);
                 if (s.entities_resolve_reference(&identity) == actor and s.live(&lease)) return 1;
             }

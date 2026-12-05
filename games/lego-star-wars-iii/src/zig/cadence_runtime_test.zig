@@ -2076,6 +2076,24 @@ fn blueShadowPadmeSupport() void {
         if (followed_by_jar_jar) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
+    win.store(f32, actor + 0x24, -10.540355);
+    win.store(f32, actor + 0x28, 1.2157938);
+    win.store(f32, actor + 0x2c, 15.819116);
+    for ([_]u32{ 1, 0 }) |host| {
+        client = host == 0;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, @intCast(host)) != 0);
+        _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        if (client) {
+            var attack_support: c_int = 3;
+            check(@src(), cb.cadence_apply_attack_support(actor, &attack_support) == 1 and attack_support == 3 and s.fire_task_cursor == 1);
+        }
+        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        for ([_]u16{ 4, 5 }) |stage| {
+            _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 0, @ptrCast(&admission), &debug);
+        }
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+    }
     for ([_]c_int{ 71, 16 }) |level| {
         const rookies = level == 16;
         frame.level = level;
