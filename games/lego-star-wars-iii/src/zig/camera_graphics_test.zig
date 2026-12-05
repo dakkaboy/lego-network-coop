@@ -149,6 +149,21 @@ fn nativeReset(raw: usize, parameters: usize) callconv(.winapi) i32 {
 export fn lan_status() c_int {
     return 3;
 }
+export fn game_current_level() c_int {
+    return 3;
+}
+export fn game_sync_status() c_int {
+    return 2;
+}
+fn cooperativeLevel(_: usize) callconv(.winapi) i32 {
+    return 0;
+}
+fn clear(_: usize, _: u32, _: usize, _: u32, _: u32, _: f32, _: u32) callconv(.winapi) i32 {
+    return 0;
+}
+fn drawIndexed(_: usize, _: u32, _: i32, _: u32, _: u32, _: u32, _: u32) callconv(.winapi) i32 {
+    return 0;
+}
 export fn network_window_update() void {
     calls[12] += 1;
     win.SetLastError(999);
@@ -190,6 +205,7 @@ fn configure() void {
     temporary.refs = 0;
     block = .{ .table = @intFromPtr(&block_table), .refs = 0, .description = desc };
     device_table = @splat(0);
+    device_table[3] = @intFromPtr(&cooperativeLevel);
     device_table[16] = @intFromPtr(&nativeReset);
     device_table[17] = @intFromPtr(&nativePresent);
     device_table[18] = @intFromPtr(&getBack);
@@ -199,6 +215,7 @@ fn configure() void {
     device_table[38] = @intFromPtr(&getTarget);
     device_table[41] = @intFromPtr(&begin);
     device_table[42] = @intFromPtr(&end);
+    device_table[43] = @intFromPtr(&clear);
     device_table[47] = @intFromPtr(&setViewport);
     device_table[48] = @intFromPtr(&getViewport);
     device_table[57] = @intFromPtr(&setState);
@@ -206,6 +223,7 @@ fn configure() void {
     device_table[59] = @intFromPtr(&stateBlock);
     device_table[75] = @intFromPtr(&setScissor);
     device_table[76] = @intFromPtr(&getScissor);
+    device_table[82] = @intFromPtr(&drawIndexed);
     current_target = address(&source);
     s.game_device = address(&device);
     s.original_present = &nativePresent;
@@ -285,6 +303,7 @@ pub fn main() void {
     win.SetLastError(333);
     check(@src(), present.present(address(&device), null, null, 0, 0) == 77 and win.GetLastError() == 444 and calls[6] == 1 and calls[7] == 1 and calls[8] == 1 and calls[9] == 1 and calls[10] == 1 and calls[12] == 1 and calls[13] == 1 and calls[14] == 1 and calls[15] == 1 and current_target == address(&source) and back.refs == 1 and source.refs == 1 and block.refs == 0);
     s.store(usize, 0xf925d4, address(&device));
+    s.background_capture = true;
     present.install();
     check(@src(), device_table[16] == @intFromPtr(&present.reset) and device_table[17] == @intFromPtr(&present.present) and device_table[37] == @intFromPtr(&observe.setTarget));
     s.frequency = 0;
@@ -292,6 +311,18 @@ pub fn main() void {
     win.SetLastError(333);
     const installed: *const fn (usize, ?*const s.Rect, ?*const s.Rect, usize, usize) callconv(.winapi) i32 = @ptrFromInt(device_table[17]);
     check(@src(), installed(address(&device), null, null, 0, 0) == 77);
+    const clear_frame: @TypeOf(&clear) = @ptrFromInt(device_table[43]);
+    const draw_indexed: @TypeOf(&drawIndexed) = @ptrFromInt(device_table[82]);
+    const before = calls[15];
+    for ([_][3]u32{ .{ 1280, 720, 77 }, .{ 320, 184, 0 }, .{ 320, 184, 77 } }) |frame| {
+        const viewport = s.Viewport{ .x = 0, .y = 0, .width = frame[0], .height = frame[1], .min_z = 0, .max_z = 1 };
+        check(@src(), observe.setViewport(address(&device), &viewport) == 0);
+        check(@src(), clear_frame(address(&device), 0, 0, 1, 0, 1, 0) == 0);
+        check(@src(), draw_indexed(address(&device), 4, 0, 0, 3, 0, 1) == 0);
+        win.SetLastError(333);
+        check(@src(), installed(address(&device), null, null, 0, 0) == frame[2]);
+    }
+    check(@src(), present.clonewars_hub_portrait_frames_held == 1 and calls[15] == before + 2);
     win.SetLastError(333);
     check(@src(), present.reset(address(&device), 91) == 0 and win.GetLastError() == 444 and calls[11] == 1);
     if (s.frame_timer != 0) {

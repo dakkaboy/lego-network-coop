@@ -3,10 +3,54 @@ const s = @import("camera_state.zig");
 const gpu = @import("camera_gpu.zig");
 const observe = @import("camera_observe.zig");
 const order = @import("camera_order.zig");
+const com = @import("com.zig");
 const log = @import("camera_log.zig").line;
 var rate_started: u32 = 0;
 var rate_frames: u32 = 0;
-fn addedWork(device: usize) void {
+const DrawIndexed = *const fn (usize, u32, i32, u32, u32, u32, u32) callconv(.winapi) i32;
+const Clear = *const fn (usize, u32, usize, u32, u32, f32, u32) callconv(.winapi) i32;
+var original_draw_indexed: DrawIndexed = undefined;
+var original_clear: Clear = undefined;
+var viewport_extent: [2]u32 = .{ 0, 0 };
+var draw_extent: [2]u32 = .{ 0, 0 };
+var color_clears: u32 = 0;
+var hub_scene_presented = false;
+pub export var clonewars_hub_portrait_frames_held: u32 = 0;
+
+pub fn viewportChanged(device: usize, viewport: *const s.Viewport) void {
+    if (device != s.game_device or !s.background_capture) return;
+    viewport_extent = .{ viewport.x +| viewport.width, viewport.y +| viewport.height };
+}
+
+fn drawIndexed(device: usize, kind: u32, base: i32, min: u32, vertices: u32, start: u32, count: u32) callconv(.winapi) i32 {
+    if (device == s.game_device) {
+        draw_extent[0] = @max(draw_extent[0], viewport_extent[0]);
+        draw_extent[1] = @max(draw_extent[1], viewport_extent[1]);
+    }
+    return original_draw_indexed(device, kind, base, min, vertices, start, count);
+}
+
+fn clear(device: usize, count: u32, rects: usize, flags: u32, color: u32, z: f32, stencil: u32) callconv(.winapi) i32 {
+    if (device == s.game_device and flags & 1 != 0) color_clears +|= 1;
+    return original_clear(device, count, rects, flags, color, z, stencil);
+}
+
+fn holdPortraitFrame(device: usize) bool {
+    const root = s.load(usize, 0xfb2e60);
+    const active_hub = s.game_sync_status() == 2 and s.game_current_level() == 3 and
+        s.readable(root, 0x1b7c) and s.load(i32, root + 0x1b78) == 14 and
+        s.load(i32, 0xe6e61c) < 0 and s.load(u8, 0xfbc161) == 0;
+    // The bridge can submit the two portrait atlas tiles as a standalone frame.
+    // Keep the last complete frame through one such submission, then require a fresh scene.
+    const hold = active_hub and hub_scene_presented and color_clears == 1 and
+        draw_extent[0] == 320 and draw_extent[1] == 184 and
+        com.method(*const fn (usize) callconv(.winapi) i32, device, 3)(device) == 0;
+    hub_scene_presented = active_hub and s.trace_width > 320 and s.trace_height > 184 and
+        draw_extent[0] >= s.trace_width and draw_extent[1] >= s.trace_height;
+    return hold;
+}
+
+fn addedWork(device: usize, frame_held: bool) void {
     if (device != s.game_device) return;
     s.clonewars_camera_threads[0] = s.win.GetCurrentThreadId();
     s.network_window_update();
@@ -16,6 +60,11 @@ fn addedWork(device: usize) void {
         if (s.background_capture) @import("root").background_loopback.update();
     }
     s.game_sync_inspect();
+    if (!frame_held) drawFrame(device);
+    waitForNextFrame();
+}
+
+fn drawFrame(device: usize) void {
     _ = @import("camera_image.zig").crop(device);
     const preview = s.clonewars_camera_preview;
     if (preview >= 1 and preview <= 8 and s.trace_surfaces[preview - 1] != 0 and s.personalAllowed(s.manager)) {
@@ -55,6 +104,9 @@ fn addedWork(device: usize) void {
         gpu.release(saved);
     }
     s.capture_frame(device);
+}
+
+fn waitForNextFrame() void {
     var now: i64 = 0;
     _ = s.platform.QueryPerformanceCounter(&now);
     if (s.frame_deadline > now and s.frame_timer != 0 and s.frequency > 0) {
@@ -78,13 +130,26 @@ fn addedWork(device: usize) void {
 pub fn present(device: usize, source: ?*const s.Rect, destination: ?*const s.Rect, window: usize, dirty: usize) callconv(.winapi) i32 {
     var machine: s.Machine = undefined;
     machine.capture();
-    addedWork(device);
+    const main_device = device == s.game_device;
+    const hold = s.background_capture and main_device and source == null and destination == null and
+        window == 0 and dirty == 0 and holdPortraitFrame(device);
+    addedWork(device, hold);
+    if (main_device) {
+        draw_extent = .{ 0, 0 };
+        color_clears = 0;
+    }
+    if (hold) clonewars_hub_portrait_frames_held +%= 1;
     machine.restore();
+    if (hold) return 0;
     return s.original_present(device, source, destination, window, dirty);
 }
 pub fn reset(device: usize, parameters: usize) callconv(.winapi) i32 {
     var machine: s.Machine = undefined;
     machine.capture();
+    viewport_extent = .{ 0, 0 };
+    draw_extent = .{ 0, 0 };
+    color_clears = 0;
+    hub_scene_presented = false;
     order.reset();
     s.capture_reset();
     gpu.releaseTraceSurfaces();
@@ -129,6 +194,10 @@ pub fn install() void {
     patchSlot(s.SetViewport, table, 47, &observe.setViewport, &s.original_set_viewport);
     patchSlot(s.SetScissor, table, 75, &observe.setScissor, &s.original_set_scissor);
     patchSlot(s.SetState, table, 57, &observe.setState, &s.original_set_state);
+    if (s.background_capture and s.readable(table, 83 * 4)) {
+        patchSlot(DrawIndexed, table, 82, &drawIndexed, &original_draw_indexed);
+        patchSlot(Clear, table, 43, &clear, &original_clear);
+    }
     s.original_present = @ptrFromInt(s.load(usize, table + 17 * 4));
     if (s.load(usize, table + 16 * 4) != @intFromPtr(&reset)) s.original_reset = @ptrFromInt(s.load(usize, table + 16 * 4));
     _ = s.platform.QueryPerformanceFrequency(&s.frequency);

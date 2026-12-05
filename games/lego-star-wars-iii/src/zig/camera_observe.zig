@@ -39,6 +39,7 @@ pub fn setTarget(device: usize, index: u32, surface: usize) callconv(.winapi) i3
 }
 pub fn setViewport(device: usize, viewport: ?*const s.Viewport) callconv(.winapi) i32 {
     const result = s.original_set_viewport(device, viewport);
+    if (result >= 0) if (viewport) |value| @import("camera_present.zig").viewportChanged(device, value);
     if (device == s.game_device) if (trace(2)) |record| if (viewport) |value| {
         record[5..9].* = .{ value.x, value.y, value.width, value.height };
     };
