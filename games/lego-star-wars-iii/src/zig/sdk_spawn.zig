@@ -163,6 +163,14 @@ pub export fn clonewars_sdk_scene_inspect_supported_v1() callconv(.c) c_int {
     return 1;
 }
 
+pub export fn clonewars_sdk_effect_birth_v1(body: usize, output: *[3]u32) callconv(.c) c_int {
+    if (s.win.GetCurrentThreadId() != s.tick_thread or !t.ready()) return 0;
+    var birth: [2]u32 = undefined;
+    if (@import("physics_effects.zig").physics_effect_ordering_source(body, &birth) == 0) return 0;
+    output.* = .{ s.working.epoch, birth[0], birth[1] };
+    return 1;
+}
+
 const SceneBodyReader = struct {
     pub fn word(_: SceneBodyReader, pointer: usize, out: *u32) bool {
         if (!t.readable(pointer, 4)) return false;

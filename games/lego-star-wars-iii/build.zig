@@ -363,7 +363,7 @@ fn gameExports(b: *std.Build, constructor_query: bool) std.Build.LazyPath {
         }
     }.less);
     var definition: std.ArrayList(u8) = .empty;
-    definition.appendSlice(b.allocator, "EXPORTS\n    clonewars_sdk_queue_spawn\n    clonewars_sdk_veto_v1\n    clonewars_sdk_queue_collider_v1\n    clonewars_sdk_queue_environment_v1\n    clonewars_sdk_queue_glb_environment_v1\n    clonewars_sdk_scene_inspect_supported_v1\n    clonewars_sdk_actor_part_v1\n") catch @panic("OOM");
+    definition.appendSlice(b.allocator, "EXPORTS\n    clonewars_sdk_queue_spawn\n    clonewars_sdk_veto_v1\n    clonewars_sdk_queue_collider_v1\n    clonewars_sdk_queue_environment_v1\n    clonewars_sdk_queue_glb_environment_v1\n    clonewars_sdk_scene_inspect_supported_v1\n    clonewars_sdk_actor_part_v1\n    clonewars_sdk_effect_birth_v1\n") catch @panic("OOM");
     var previous: []const u8 = "";
     for (symbols.items) |symbol| {
         if (std.mem.eql(u8, symbol, previous)) continue;
