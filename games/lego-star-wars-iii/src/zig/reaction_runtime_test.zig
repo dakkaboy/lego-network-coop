@@ -507,7 +507,7 @@ fn idleWalkReactionClip() void {
     }
 }
 fn vindiLandingReactionClip() void {
-    for ([_]u16{ 201, 201, 333 }, [_]u32{ 973, 975, 973 }, [_]u32{ 975, 973, 975 }) |character, host_clip, guest_clip| {
+    for ([_]u16{ 201, 201, 201, 333, 201 }, [_]u32{ 973, 975, 974, 973, 974 }, [_]u32{ 975, 973, 975, 975, 976 }) |character, host_clip, guest_clip| {
         mode = 67;
         setup();
         clearDebug();
@@ -531,7 +531,7 @@ fn vindiLandingReactionClip() void {
         reaction_fixture_clip = guest_clip;
         invoke_choice();
         check(@src(), win.load(i16, actor + 0x2f4) == -1);
-        if (character == 201) {
+        if (character == 201 and guest_clip != 976) {
             check(@src(), reaction_fixture_clip == host_clip and fault == 0 and r.reaction_finish() != 0);
         } else {
             check(@src(), reaction_fixture_clip == guest_clip and fault == 17 and r.reaction_finish() == 0);
