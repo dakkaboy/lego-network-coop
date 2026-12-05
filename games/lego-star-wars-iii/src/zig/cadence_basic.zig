@@ -146,11 +146,7 @@ pub export fn cadence_apply_attack_support(actor: usize, support: *c_int) c_int 
                 } else if (rookies) {
                     break :declined;
                 }
-                for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }, cursor - 4..cursor) |stage, result, index| {
-                    const entry = &frame.fire_task_gates[index];
-                    if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != stage or entry.action != 0 or entry.value != result or
-                        entry.slot != last.slot or entry.generation != last.generation or entry.payload.state.repeat != clock) break :declined;
-                }
+                if (!gate.declinedCloneAttackChecks(frame, cursor, clock)) break :declined;
                 const identity = s.reference(last);
                 if (s.entities_resolve_reference(&identity) == actor and s.live(&lease)) return 1;
             }

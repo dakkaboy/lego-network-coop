@@ -2083,7 +2083,12 @@ fn blueShadowPadmeSupport() void {
         win.store(i16, other + 0xdc0, if (rookies) 163 else 181);
         for ([_]bool{ false, true }) |followed_by_companion| {
             if (rookies and !followed_by_companion) continue;
-            for ([_]bool{ false, true }) |host_support| {
+            for ([_]struct { host_support: bool, guest_support: bool, value: c_int }{
+                .{ .host_support = false, .guest_support = true, .value = 0 },
+                .{ .host_support = true, .guest_support = true, .value = 0 },
+                .{ .host_support = true, .guest_support = false, .value = 3 },
+            }) |scenario| {
+                if (!scenario.guest_support and (rookies or !followed_by_companion)) continue;
                 for ([_]u32{ 1, 0 }) |host| {
                     client = host == 0;
                     token.release += 1;
@@ -2091,9 +2096,9 @@ fn blueShadowPadmeSupport() void {
                     for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }) |stage, result| {
                         _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, result, @ptrCast(&admission), &debug);
                     }
-                    if (host_support or client) {
-                        var attack: c_int = 0;
-                        check(@src(), cb.cadence_apply_attack_support(actor, &attack) == @intFromBool(!host_support) and attack == 0);
+                    if (if (client) scenario.guest_support else scenario.host_support) {
+                        var attack = scenario.value;
+                        check(@src(), cb.cadence_apply_attack_support(actor, &attack) == @intFromBool(!scenario.host_support) and attack == scenario.value);
                     }
                     if (followed_by_companion) {
                         _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);

@@ -557,6 +557,16 @@ pub fn followedByManagerChecks(frame: *const p.SyncFrame, motion_index: usize, n
     return true;
 }
 
+pub fn declinedCloneAttackChecks(frame: *const p.SyncFrame, end: usize, clock: u32) bool {
+    if (end < 4) return false;
+    const last = &frame.fire_task_gates[end - 1];
+    for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }, frame.fire_task_gates[end - 4 .. end]) |stage, outcome, *entry| {
+        if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != stage or entry.action != 0 or entry.value != outcome or
+            entry.slot != last.slot or entry.generation != last.generation or entry.payload.state.repeat != clock) return false;
+    }
+    return true;
+}
+
 fn skipDeniedPadmeBeforeObiWan(op: *const s.Lease, actor: usize, clock: u32) void {
     const frame = s.journal.frame.?;
     const cursor = s.fire_task_cursor;
@@ -591,8 +601,10 @@ fn skipAbsentMotionDecision(op: *const s.Lease, actor: usize, state: [*]const u8
     if (previous.slot != support.slot or previous.generation != support.generation or
         previous.value != 0 or next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.payload.character_motion.clock != clock) return;
     if (rookies or (frame.level == 71 and support.kind == p.SYNC_FIRE_ATTACK_SUPPORT)) {
+        const declined = (previous.kind == p.SYNC_ACTOR_SPELLIT_QUERY and previous.payload.spellit.clock == clock) or
+            (!rookies and declinedCloneAttackChecks(frame, cursor, clock));
         if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.character != 156 or support.value != 3 or
-            previous.kind != p.SYNC_ACTOR_SPELLIT_QUERY or previous.payload.spellit.clock != clock or
+            support.flags != 0 or support.action != 0 or !declined or
             next.character != @as(i32, if (rookies) 163 else 181) or next.slot == support.slot or
             !followedByManagerChecks(frame, cursor + 1, next, clock, @intFromBool(!rookies))) return;
     } else if (support.kind == p.SYNC_ACTOR_FORCE_ELIGIBILITY) {
