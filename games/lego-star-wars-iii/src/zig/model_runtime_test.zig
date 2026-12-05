@@ -167,14 +167,14 @@ fn source() void {
 }
 fn consumers(out: *Snapshot) void {
     if (mode == 6) return;
-    if (mode != 2 and mode != 3 and mode < 75) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
+    if (mode != 2 and mode != 3 and (mode < 75 or mode == 78)) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
     saved[7] = win.load(u32, provider + 0xb0);
     if (mode != 7) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     if (mode == 8) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     _ = request.request_priority_checkpoint(&saved, &out.priority);
-    if (mode == 41 and s.journal.host == 0) {
-        var hidden: u32 = 0;
-        check(@src(), request.request_hidden_model_checkpoint(&saved, &hidden) == 1 and hidden == 1);
+    if ((mode == 41 or mode == 78) and s.journal.host == 0 and s.journal.failed == 0) {
+        var hidden: u32 = 2;
+        check(@src(), request.request_hidden_model_checkpoint(&saved, &hidden) == 1 and hidden == @intFromBool(mode == 41));
     }
     saved[7] = model_object;
     _ = request.request_visibility_checkpoint(&saved, &out.visibility);
@@ -210,7 +210,7 @@ fn run() Snapshot {
     out.begin = input.model_input_begin(frame, 1);
     check(@src(), out.begin != 0);
     var b: t.Bridge = undefined;
-    if (mode == 2 or mode == 3 or mode >= 75) {
+    if (mode == 2 or mode == 3 or (mode >= 75 and mode <= 77)) {
         saved[17] = 0;
         saved[19] = if (mode == 3) 0x80000000 else 0;
     }
@@ -219,7 +219,7 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             20 => 63,
-            24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72 => 73,
+            24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72, 78 => 73,
             29, 32, 37, 50, 58, 60 => 71,
             31 => 74,
             73, 74 => 104,
@@ -228,7 +228,7 @@ fn run() Snapshot {
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
-        put(actor + 0x4c, 0x400);
+        put(actor + 0x4c, if (mode == 78) 0 else 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
             24...27, 33, 34, 43, 45, 53, 54, 59, 67...69 => 201,
             35, 37, 40, 42, 47...49, 56, 61, 64, 65, 70, 71, 72 => 333,
@@ -248,7 +248,7 @@ fn run() Snapshot {
             32 => 13,
             40, 64, 65, 71, 72 => 102,
             47 => 47,
-            48, 50, 61, 62, 66 => 27,
+            48, 50, 61, 62, 66, 78 => 27,
             49 => 0x29,
             else => 0xffff,
         });
@@ -257,6 +257,7 @@ fn run() Snapshot {
     if (mode == 70 or mode == 55 or mode == 60 or mode == 61 or mode == 62) put(provider + 0xb0, 3);
     if (mode == 71 or mode == 72) win.store(u8, actor + 0x2fa, 1);
     if (mode == 71 or mode == 72 or mode == 58 or mode == 59 or mode >= 73) put(provider + 0xb0, 1);
+    if (mode == 78) put(provider + 0xb0, 3);
     enter(&b);
     source();
     if (mode == 10) source();
@@ -274,14 +275,14 @@ fn run() Snapshot {
         saved[7] = provider;
         saved[17] = 0x3e800000;
         saved[19] = 0x3f000000;
-        if (mode >= 76) {
+        if (mode == 76 or mode == 77) {
             frame.model_inputs[0].generation = 21;
             saved[17] = 0;
             saved[19] = 0;
         }
         put(provider + 0xb0, if (mode >= 47) @as(u32, 1) else 2);
         if (mode == 75) put(provider + 0xb0, 4);
-        if (mode >= 75) put(0xe63e14, 0x3f800000);
+        if (mode >= 75 and mode <= 77) put(0xe63e14, 0x3f800000);
         if (mode == 55 or mode == 61 or mode == 62 or mode == 70) put(provider + 0xb0, 3);
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
@@ -291,12 +292,16 @@ fn run() Snapshot {
             put(actor + 0x4c, 0);
             put(provider + 0xb0, 4);
         }
+        if (mode == 78) {
+            put(actor + 0x4c, 0x400);
+            put(provider + 0xb0, 3);
+        }
         if (mode == 71 or mode == 72) win.store(u8, actor + 0x2fa, if (mode == 71) 0 else 2);
         if (mode == 15) put(0xfb4b6c, 44);
         if (mode == 16) frame.model_input_count = 0;
         if (mode >= 18) win.store(u16, actor + 0x2f4, switch (mode) {
             18, 27, 54, 63, 76 => 1,
-            19, 20, 33, 39, 46, 64, 66 => 10,
+            19, 20, 33, 39, 46, 64, 66, 78 => 10,
             65 => 47,
             24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
@@ -495,6 +500,10 @@ pub fn main() void {
     mode = 33;
     const projectile_landing = run();
     check(@src(), projectile_landing.finish != 0 and projectile_landing.fault == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 10 and win.load(u32, actor + 0x4c) == 0x400);
+    mode = 78;
+    const lab_visible_b1 = run();
+    check(@src(), lab_visible_b1.finish != 0 and lab_visible_b1.fault == 0 and lab_visible_b1.mode == 3);
     check(@src(), win.load(u16, actor + 0x2f4) == 10 and win.load(u32, actor + 0x4c) == 0x400);
     mode = 34;
     const host_projectile_landing = run();

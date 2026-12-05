@@ -155,13 +155,17 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
         local.generation = entities_observed_generation(actor);
         raw = local;
         if (entry) |e| {
+            const lab_visible_b1 = frame.level == 73 and frame.epoch >= 2 and resolved == actor and
+                e.character == 321 and raw.character == 321 and e.input_mode == 3 and raw.input_mode == 3 and
+                e.context.actor_4c_mask == 0 and raw.context.actor_4c_mask == 1 and
+                e.context.action == 27 and raw.context.action == 10;
             if (e.context.actor_4c_mask != raw.context.actor_4c_mask) {
                 // The B1 model can still be visible on the guest just after the laboratory cutscene.
-                if (frame.level != 73 or frame.epoch < 2 or resolved != actor or
-                    e.character != 321 or raw.character != 321 or e.input_mode != 4 or raw.input_mode != 4 or
-                    e.context.actor_4c_mask != 1 or raw.context.actor_4c_mask != 0 or
-                    e.context.action != 10 or raw.context.action != 0xffff)
-                {
+                const lab_hidden_b1 = frame.level == 73 and frame.epoch >= 2 and resolved == actor and
+                    e.character == 321 and raw.character == 321 and e.input_mode == 4 and raw.input_mode == 4 and
+                    e.context.actor_4c_mask == 1 and raw.context.actor_4c_mask == 0 and
+                    e.context.action == 10 and raw.context.action == 0xffff;
+                if (!lab_visible_b1 and !lab_hidden_b1) {
                     state.failed(&op, actor, e, &raw, 9);
                     return;
                 }
@@ -181,10 +185,10 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                 e.input_mode == 1 and capture.zero(e) and
                 ((frame.level == 7 and e.character == 321 and raw.input_mode == 4 and
                     e.context.action == 114 and raw.context.action == 0xffff) or
-                (frame.level == 37 and e.character == 338 and raw.input_mode == 1 and capture.zero(&raw) and
-                    e.context.action == 0 and raw.context.action == 1));
+                    (frame.level == 37 and e.character == 338 and raw.input_mode == 1 and capture.zero(&raw) and
+                        e.context.action == 0 and raw.context.action == 1));
             // These actions take the same path through the model producer. Keep the native action intact.
-            if (local.context.actor_4c_mask == 1 and
+            if (lab_visible_b1 or (local.context.actor_4c_mask == 1 and
                 (legacy_trooper_motion or hidden_droid_stop or blueShadowDroidMotion(frame.level, e, &raw) or
                     (frame.level == 64 and hiddenEnemyMotionAction(e.context.action) and hiddenEnemyMotionAction(raw.context.action)) or
                     (frame.level == 73 and e.character == 201 and raw.character == 201 and
@@ -196,7 +200,7 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                                     (e.context.action == 10 and (raw.context.action == 11 or raw.context.action == 92)) or
                                     (e.context.action == 92 and raw.context.action == 20) or
                                     (e.context.action == 0xffff and raw.context.action == 1))) or
-                            (e.context.action == 0xffff and (raw.context.action == 11 or raw.context.action == 20))))))
+                            (e.context.action == 0xffff and (raw.context.action == 11 or raw.context.action == 20)))))))
             {
                 local.context.action = e.context.action;
             }
@@ -325,9 +329,9 @@ pub export fn request_hidden_model_checkpoint(saved: [*]u32, hidden: *u32) c_int
     var op: t.Lease = undefined;
     const s = state.qualified(&op) orelse return 0;
     if (state.journal.host != 0 or state.journal.failed != 0 or s.mov_seen == 0 or
-        s.request.context.actor_4c_mask != 1 or s.raw_source_context.actor_4c_mask != 0 or
+        s.request.context.actor_4c_mask == s.raw_source_context.actor_4c_mask or
         !capture.scopeValid(&op, s, saved[4], saved[16], saved[2])) return 0;
-    hidden.* = 1;
+    hidden.* = s.request.context.actor_4c_mask;
     return 1;
 }
 pub export fn request_visibility_checkpoint(saved: [*]u32, visibility: *u32) c_int {
