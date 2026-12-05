@@ -3,6 +3,7 @@ const s = @import("sync_state.zig");
 const t = @import("tick_state.zig");
 const sites = @import("tick_sites.zig");
 const spawn = @import("spawn_observation.zig");
+const actor_state = @import("entity_state.zig");
 
 const Request = extern struct { character: u32, position: [3]f32 };
 const EnvironmentRequest = extern struct { template_key: u64, id: u32, position: [3]f32 };
@@ -159,6 +160,53 @@ pub fn colliderTick() bool {
 }
 
 pub export fn clonewars_sdk_scene_inspect_supported_v1() callconv(.c) c_int {
+    return 1;
+}
+
+const SceneBodyReader = struct {
+    pub fn word(_: SceneBodyReader, pointer: usize, out: *u32) bool {
+        if (!t.readable(pointer, 4)) return false;
+        out.* = t.load(u32, pointer);
+        return true;
+    }
+
+    pub fn address(_: SceneBodyReader, pointer: usize) usize {
+        return pointer;
+    }
+};
+
+pub export fn clonewars_sdk_actor_part_v1(body: usize, output: *[5]u32) callconv(.c) c_int {
+    if (s.win.GetCurrentThreadId() != s.tick_thread or !t.ready()) return 0;
+    const types = @import("constructor_query_types.zig");
+    const actors = @import("entity_registry.zig");
+    const reader: SceneBodyReader = .{};
+    var source = std.mem.zeroes(types.Collider);
+    source.descriptor_local = body;
+    if (@import("actor_collider_links.zig").resolve(reader, &source) != types.CCI_NONE) return 0;
+    if (!t.readable(source.actor_local, 0xdc2) or t.load(usize, source.actor_local + 8) != source.api_local) return 0;
+    const character = t.load(u16, source.actor_local + 0xdc0);
+    // Destroy Malevolence B has a named, preplaced C-3PO. Resolve its rig as
+    // soon as the scene loads, before Multiplayer publishes actor identities.
+    if (character == 341 and @import("sync_api.zig").game_current_level() == 47) {
+        const pool = actor_state.nativePool();
+        const name = t.load(usize, source.actor_local + 0x14);
+        if (pool != 0 and source.actor_local == pool + 4 * 0x1440 and
+            actor_state.count() > 4 and t.load(u32, source.actor_local + 0x50) & 1 != 0 and
+            t.readable(name, 5) and std.mem.eql(u8, &t.load([5]u8, name), "c3po\x00"))
+        {
+            output.* = .{ character, 0, 0, 0, 0 };
+            return 2;
+        }
+    }
+    const local_generation = actors.entities_observed_generation(source.actor_local);
+    if (actors.entities_allocation_retained(source.actor_local, local_generation) == 0) return 0;
+    var slot: u32 = undefined;
+    var generation: u32 = undefined;
+    if (actors.entities_observed_identity(source.actor_local, &slot, &generation) == 0 or
+        generation == 0 or actors.entities_actor(slot, generation) != source.actor_local) return 0;
+    var site: u32 = 0;
+    const origin = actors.entities_spawn_source(source.actor_local, &site);
+    output.* = .{ character, slot, origin.producer, origin.serial, site };
     return 1;
 }
 

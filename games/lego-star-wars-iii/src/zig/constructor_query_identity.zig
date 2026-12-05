@@ -1,28 +1,20 @@
 const std = @import("std");
 const s = @import("constructor_query_state.zig");
 const t = s.t;
+const BoundReader = struct {
+    binding: *const s.Binding,
+
+    pub fn word(self: BoundReader, pointer: usize, out: *u32) bool {
+        return s.word(self.binding, pointer, out);
+    }
+
+    pub fn address(_: BoundReader, pointer: usize) usize {
+        return s.address(pointer);
+    }
+};
 fn chain(binding: *const s.Binding, value: *t.Collider) u32 {
-    var word: u32 = 0;
-    const descriptor = value.descriptor_local;
-    if (!s.word(binding, descriptor, &word)) return t.CCI_UNREADABLE;
-    if (word != 0xc69eac or !s.word(binding, descriptor + 0x18, &word) or word & 255 != 1) return t.CCI_UNSUPPORTED_BODY;
-    value.valid_mask |= 2;
-    if (!s.word(binding, descriptor + 0x30, &value.wrapper_local)) return t.CCI_UNREADABLE;
-    if (value.wrapper_local == 0) return t.CCI_NO_WRAPPER;
-    if (!s.word(binding, value.wrapper_local, &value.wrapper_vtable_local)) return t.CCI_UNREADABLE;
-    if (value.wrapper_vtable_local != 0xc1ed6c) return t.CCI_UNSUPPORTED_WRAPPER;
-    if (!s.word(binding, s.address(value.wrapper_vtable_local + 0x2c), &value.wrapper_class_method_local)) return t.CCI_UNREADABLE;
-    if (value.wrapper_class_method_local != 0xa32dc0) return t.CCI_UNSUPPORTED_WRAPPER;
-    value.valid_mask |= 4;
-    if (!s.word(binding, value.wrapper_local + 0x10, &value.nuanim_local) or value.nuanim_local == 0) return t.CCI_UNREADABLE;
-    value.valid_mask |= 8;
-    if (!s.word(binding, value.nuanim_local + 0x122c, &value.api_local) or value.api_local == 0) return t.CCI_UNREADABLE;
-    value.valid_mask |= 16;
-    if (!s.word(binding, value.api_local + 0x30, &value.userdata_local) or value.userdata_local == 0) return t.CCI_UNREADABLE;
-    if (!s.word(binding, value.userdata_local, &word)) return t.CCI_UNREADABLE;
-    if (word & 255 != 0) return t.CCI_BAD_USERDATA;
-    if (!s.word(binding, value.userdata_local + 4, &value.actor_local) or value.actor_local == 0) return t.CCI_UNREADABLE;
-    value.valid_mask |= 32;
+    const reason = @import("actor_collider_links.zig").resolve(BoundReader{ .binding = binding }, value);
+    if (reason != t.CCI_NONE) return reason;
     if (!s.bindingLive(binding)) return t.CCI_CANCELLED;
     value.actor_local_generation = s.api.entities_observed_generation(value.actor_local);
     if (value.actor_local_generation == 0) return t.CCI_UNOBSERVED_ACTOR;
