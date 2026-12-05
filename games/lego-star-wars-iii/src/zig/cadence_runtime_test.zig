@@ -430,7 +430,7 @@ export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_in
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 69);
+    check(@src(), patches.len == 70);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -1489,6 +1489,47 @@ fn blueShadowPlayerProjectileContact(level: i32, character: u16, id: u32, weapon
     check(@src(), hit(actor, body) == 0 and s.fire_task_cursor == 0);
     contact_shot += 1;
     check(@src(), hit(actor, body) == 1 and hit(actor, body) == 0);
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+}
+fn geonosisContactVisibility() void {
+    const resolve = @import("geonosis_contact_visibility.zig").geonosis_contact_visibility;
+    const valid_gate = @import("fire_validation.zig").valid;
+    mode = 58;
+    setup();
+    frame.level = 79;
+    win.store(i16, actor + 0xdc0, 356);
+    win.store(u8, actor + 0xdde, 15);
+    win.store(u8, 0xe91949, 0);
+    put(component + 0x6c, competitor);
+    put(wrapper, actor);
+    put(wrapper + 4, 2);
+    win.store(u8, resource, 58);
+
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), resolve(wrapper, resource, 0, 0x12340001) == 0x12340001 and frame.fire_task_gate_count == 0);
+    put(component + 0x6c, 0);
+    check(@src(), resolve(wrapper, resource, 1, 0x12340001) == 0x12340001 and frame.fire_task_gate_count == 0);
+    put(component + 0x6c, competitor);
+    check(@src(), resolve(wrapper, resource, 1, 0x12340000) == 0x12340000);
+    check(@src(), resolve(wrapper, resource, 1, 0x12340001) == 0x12340001);
+    check(@src(), frame.fire_task_gate_count == 2 and valid_gate(&frame.fire_task_gates[0]) and valid_gate(&frame.fire_task_gates[1]));
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), resolve(wrapper, resource, 1, 0x56780001) == 0x56780000);
+    check(@src(), resolve(wrapper, resource, 1, 0x56780000) == 0x56780001);
+    check(@src(), win.load(u8, model + 0x42) == 1 and win.load(u8, actor + 0xdde) == 15);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 fn geonosisOwnerlessImpact(character: i16, damage: u32, effect: u32) void {
@@ -2925,6 +2966,7 @@ pub fn main() void {
     arenaRunRandomAbi();
     rylothFighterDeath();
     geonosisVehicleDeath();
+    geonosisContactVisibility();
     geonosisOwnerlessImpact(428, 10, 0);
     geonosisOwnerlessImpact(400, 10, 0);
     geonosisOwnerlessImpact(326, 2, 0x1fbf);
