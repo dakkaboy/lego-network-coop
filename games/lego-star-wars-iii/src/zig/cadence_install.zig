@@ -81,7 +81,7 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [69]hooks.Patch {
+pub fn patches() [70]hooks.Patch {
     return [_]hooks.Patch{
         .{ .address = 0x99a39b, .expected = "\x33\x8a\x68\x02\x00\x00", .target = @intFromPtr(&@import("barc_suspension.zig").barc_suspension_thunk) },
         .{ .address = 0x9977c9, .expected = "\xe8\xc2\x4a\xff\xff", .target = @intFromPtr(&@import("barc_alignment.zig").barc_alignment_thunk), .opcode = 0xe8 },
@@ -125,6 +125,7 @@ pub fn patches() [69]hooks.Patch {
         .{ .address = 0x92ac80, .expected = "\xd9\x44\x24\x28\xd9\x46\x3c", .target = @intFromPtr(&@import("melee_contact.zig").melee_bounds_thunk) },
         .{ .address = 0x81ecf0, .expected = "\x8b\x5d\x14\x8b\x45\x10", .target = @intFromPtr(&@import("projectile_actor_branch.zig").projectile_actor_reflect_thunk) },
         .{ .address = 0x81f08e, .expected = "\x8b\x47\x14\x8b\x48\x74", .target = @intFromPtr(&@import("projectile_actor_branch.zig").projectile_actor_damage_thunk) },
+        .{ .address = 0x436cd2, .expected = "\x80\x3d\x49\x19\xe9\x00\x00", .target = @intFromPtr(&@import("geonosis_contact_visibility.zig").geonosis_contact_visibility_thunk) },
         .{ .address = 0x81f27a, .expected = "\xe8\x41\xb2\x14\x00", .target = @intFromPtr(&@import("projectile_actor_branch.zig").projectile_player_hit_thunk) },
         .{ .address = 0x96a953, .expected = "\x83\xe0\x04\x33\xc9\x0b\xc8", .target = @intFromPtr(&@import("projectile_actor_branch.zig").projectile_hit_action_thunk) },
         .{ .address = 0x81f382, .expected = "\x8b\x87\x60\x01\x00\x00", .target = @intFromPtr(&@import("projectile_actor_branch.zig").projectile_actor_followup_thunk) },
