@@ -175,28 +175,77 @@ const SceneBodyReader = struct {
     }
 };
 
+fn matchesSceneActor(actor: usize, character: u16, expected: []const u8) bool {
+    if (t.load(u32, actor + 0x50) & 1 == 0 or t.load(u16, actor + 0xdc0) != character) return false;
+    const name = t.load(usize, actor + 0x14);
+    return t.readable(name, expected.len) and
+        std.mem.eql(u8, @as([*]const u8, @ptrFromInt(name))[0..expected.len], expected);
+}
+
+fn zilloPadTurret(actor: usize, slot: usize) bool {
+    const entry = &actor_state.local[slot];
+    const origin = if (actor_state.pool == actor_state.nativePool() and
+        entry.origin_ready != 0 and entry.model == t.load(usize, actor + 8))
+        entry.origin
+    else
+        t.load([3]f32, actor + 0x24);
+    // RTSPadObject92 in ZilloBeast_A_RTS.LED. A second AAT rig can
+    // exist at the origin while the mission is returning to gameplay.
+    return @abs(origin[0] - 80.0) < 9.5 and @abs(origin[2] + 20.0) < 9.5;
+}
+
+fn authoredRigActor(actor: usize, character: u16, level: c_int) bool {
+    const pool = actor_state.nativePool();
+    const count = actor_state.count();
+    const stride = 0x1440;
+    if (pool == 0 or count > actor_state.p.SYNC_MAX_ACTORS or actor < pool) return false;
+    const offset = actor - pool;
+    const native_slot = offset / stride;
+    if (offset % stride != 0 or native_slot >= count) return false;
+    if (character == 341 and level == 47) {
+        return native_slot == 4 and matchesSceneActor(actor, character, "c3po\x00");
+    }
+    if (character != 397 or (level != 93 and level != 111) or
+        !matchesSceneActor(actor, character, "aat_turret\x00") or !t.readable(pool, count * stride)) return false;
+
+    if (level == 111 and !zilloPadTurret(actor, native_slot)) return false;
+
+    // The local slot and spawn serial can both change on reload.
+    for (0..count) |slot| {
+        const other = pool + slot * stride;
+        if (other != actor and matchesSceneActor(other, character, "aat_turret\x00") and
+            (level != 111 or zilloPadTurret(other, slot))) return false;
+    }
+    return true;
+}
+
 pub export fn clonewars_sdk_actor_part_v1(body: usize, output: *[5]u32) callconv(.c) c_int {
     if (s.win.GetCurrentThreadId() != s.tick_thread or !t.ready()) return 0;
     const types = @import("constructor_query_types.zig");
     const actors = @import("entity_registry.zig");
+    const gizmos = @import("gizmo_source.zig");
     const reader: SceneBodyReader = .{};
     var source = std.mem.zeroes(types.Collider);
     source.descriptor_local = body;
-    if (@import("actor_collider_links.zig").resolve(reader, &source) != types.CCI_NONE) return 0;
+    var tag: u32 = undefined;
+    if (@import("actor_collider_links.zig").userdata(reader, &source, &tag) != types.CCI_NONE or
+        !reader.word(source.userdata_local + 4, &source.actor_local)) return 0;
+    if (tag & 255 == 1) {
+        const pad = source.actor_local;
+        if (!t.readable(pad, 0x80) or t.load(u32, pad) != 0xaee174) return 0;
+        var original: gizmos.Source = undefined;
+        if (!gizmos.native_gizmo_source_resolve(t.load(usize, pad + 0x28), pad, &original)) return 0;
+        output.* = original.key ++ [_]u32{0};
+        return 3;
+    }
+    if (tag & 255 != 0) return 0;
     if (!t.readable(source.actor_local, 0xdc2) or t.load(usize, source.actor_local + 8) != source.api_local) return 0;
     const character = t.load(u16, source.actor_local + 0xdc0);
-    // Destroy Malevolence B has a named, preplaced C-3PO. Resolve its rig as
-    // soon as the scene loads, before Multiplayer publishes actor identities.
-    if (character == 341 and @import("sync_api.zig").game_current_level() == 47) {
-        const pool = actor_state.nativePool();
-        const name = t.load(usize, source.actor_local + 0x14);
-        if (pool != 0 and source.actor_local == pool + 4 * 0x1440 and
-            actor_state.count() > 4 and t.load(u32, source.actor_local + 0x50) & 1 != 0 and
-            t.readable(name, 5) and std.mem.eql(u8, &t.load([5]u8, name), "c3po\x00"))
-        {
-            output.* = .{ character, 0, 0, 0, 0 };
-            return 2;
-        }
+    if ((character == 341 or character == 397) and
+        authoredRigActor(source.actor_local, character, @import("sync_api.zig").game_current_level()))
+    {
+        output.* = .{ character, 0, 0, 0, 0 };
+        return 2;
     }
     const local_generation = actors.entities_observed_generation(source.actor_local);
     if (actors.entities_allocation_retained(source.actor_local, local_generation) == 0) return 0;
