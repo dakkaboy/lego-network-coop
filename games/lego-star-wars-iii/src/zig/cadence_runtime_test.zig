@@ -2224,25 +2224,42 @@ fn blueShadowPadmeSupport() void {
     win.store(f32, actor + 0x2c, 0);
 
     put(0xfb4940, actor);
-    defer put(0xfb4940, 0);
+    defer {
+        put(0xfb4940, 0);
+        put(0xfb4944, 0);
+    }
     query.manager_class = 0x84c2ac;
     query.caller_site = 0x457f0a;
-    for (0..7) |variant| {
-        const follows_obi_wan = variant == 6;
-        win.store(u16, other + 0xdc0, if (follows_obi_wan) 181 else if (variant >= 3) 184 else 199);
+    for (0..11) |variant| {
+        const follows_obi_wan = variant == 6 or variant == 7;
+        const host_bomb_support = variant == 8;
+        const host_bomb_nodes = variant >= 9;
+        const near_node = variant == 10;
+        win.store(u16, other + 0xdc0, if (follows_obi_wan) 181 else if (variant >= 3 and !host_bomb_support) 184 else 199);
         if (follows_obi_wan) {
-            win.store(f32, actor + 0x24, -20.84558);
-            win.store(f32, actor + 0x2c, 26.40705);
+            const guest_padme = variant == 7;
+            put(0xfb4940, if (guest_padme) other else actor);
+            put(0xfb4944, if (guest_padme) actor else 0);
+            win.store(f32, actor + 0x24, if (guest_padme) -8.138867 else -20.84558);
+            win.store(f32, actor + 0x28, if (guest_padme) 1.2157941 else 0);
+            win.store(f32, actor + 0x2c, if (guest_padme) 18.200243 else 26.40705);
         }
-        const empty_query = variant == 1 or variant == 4 or variant == 5;
+        if (host_bomb_support) {
+            put(0xfb4940, actor);
+            put(0xfb4944, 0);
+            win.store(f32, actor + 0x24, -19.984272);
+            win.store(f32, actor + 0x2c, 25.968664);
+        }
+        const empty_query = variant == 1 or variant == 4 or variant == 5 or host_bomb_support or host_bomb_nodes;
+        const companion_checks = variant == 3 or variant == 4 or follows_obi_wan or host_bomb_support or host_bomb_nodes;
         const stages: []const u16 = switch (variant) {
-            0, 3, 6 => &.{ 4, 5, 2, 3 },
-            1, 4, 5 => &.{ 4, 5, 2, 0, 1 },
+            0, 3, 6, 7 => &.{ 4, 5, 2, 3 },
+            1, 4, 5, 8, 9, 10 => &.{ 4, 5, 2, 0, 1 },
             else => &.{ 4, 5 },
         };
         const results: []const c_int = switch (variant) {
-            0, 3, 6 => &.{ 0, 1, 0, 0 },
-            1, 4, 5 => &.{ 0, 1, 1, 0, 1 },
+            0, 3, 6, 7 => &.{ 0, 1, 0, 0 },
+            1, 4, 5, 8, 9, 10 => &.{ 0, 1, 1, 0, 1 },
             else => &.{ 0, 0 },
         };
         client = false;
@@ -2252,9 +2269,23 @@ fn blueShadowPadmeSupport() void {
         for (stages, results) |stage, result| {
             _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, if (stage < 2) 0x24 else 0, result, @ptrCast(&admission), &debug);
         }
+        if (host_bomb_nodes) {
+            query.position = .{ -20.17549, 1.215794, 29.59301 };
+            query.limit = 1;
+        }
         if (empty_query) _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_QUERY, 0, 0, 0, @ptrCast(&query), &debug);
+        if (host_bomb_nodes) {
+            var candidate = std.mem.zeroes(p.SyncSpellItNodeState);
+            candidate.clock = query.clock;
+            candidate.position = if (near_node) .{ -20.4, 1.215794, 29.3 } else .{ -22.9699, 1.284371, 29.44688 };
+            _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_NODE, 0, 0, 0, @ptrCast(&candidate), &debug);
+        }
+        if (host_bomb_support) {
+            var support_value: c_int = 3;
+            check(@src(), cb.cadence_apply_attack_support(actor, &support_value) == 0 and support_value == 3);
+        }
         if (variant != 5) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-        if (variant == 3 or variant == 4 or follows_obi_wan) {
+        if (companion_checks) {
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 4, 0, @intFromBool(follows_obi_wan), @ptrCast(&admission), &debug);
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 5, 0, @intFromBool(follows_obi_wan), @ptrCast(&admission), &debug);
         }
@@ -2272,11 +2303,16 @@ fn blueShadowPadmeSupport() void {
             check(@src(), cb.cadence_apply_attack_support(actor, &guest_only_support) == 1 and guest_only_support == 0);
         }
         if (variant != 5) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-        if (variant == 3 or variant == 4 or follows_obi_wan) {
+        if (companion_checks) {
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 4, 0, 0, @ptrCast(&admission), &debug);
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 5, 0, 0, @ptrCast(&admission), &debug);
         }
-        check(@src(), ci.cadence_finish() != 0 and s.fire_task_cursor == frame.fire_task_gate_count and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+        if (near_node) {
+            check(@src(), ci.cadence_finish() == 0 and fault == 14 and ci.cadence_abort_frame(&lease) != 0);
+            fault = 0;
+        } else {
+            check(@src(), ci.cadence_finish() != 0 and s.fire_task_cursor == frame.fire_task_gate_count and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+        }
     }
 }
 

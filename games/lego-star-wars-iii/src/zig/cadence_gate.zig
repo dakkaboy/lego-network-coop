@@ -419,7 +419,28 @@ fn skipSpellItNoOp(op: *const s.Lease, actor: usize, kind: u32, state: [*]const 
         frame.fire_task_gates[cursor + 5].kind == p.SYNC_ACTOR_SPELLIT_QUERY;
     const stages: []const u16 = if (manager_declined) &.{ 4, 5 } else if (empty_query) &.{ 4, 5, 2, 0, 1 } else &.{ 4, 5, 2, 3 };
     const outcomes: []const c_int = if (manager_declined) &.{ 0, 0 } else if (empty_query) &.{ 0, 1, 1, 0, 1 } else &.{ 0, 1, 0, 0 };
-    const next_index = cursor + stages.len + @intFromBool(empty_query);
+    const query_index = cursor + stages.len;
+    var after_query = query_index + @intFromBool(empty_query);
+    if (empty_query) {
+        const entry = &frame.fire_task_gates[query_index];
+        const query = &entry.payload.spellit;
+        const owner = s.reference(entry);
+        while (after_query < frame.fire_task_gate_count) : (after_query += 1) {
+            const node = &frame.fire_task_gates[after_query];
+            if (node.kind != p.SYNC_ACTOR_SPELLIT_NODE) break;
+            if (entry.character != 188 or entry.value != 0 or query.limit <= 0 or
+                s.early_actor_gates.isSet(after_query) or node.value != 0 or node.flags != 0 or node.action != 0 or
+                node.payload.spellit_node.clock != query.clock or !equal(&owner, &s.reference(node))) return;
+            const position = node.payload.spellit_node.position;
+            const dx = position[0] - query.position[0];
+            const dz = position[2] - query.position[2];
+            if (!(dx * dx + dz * dz > 4 * query.limit * query.limit)) return;
+        }
+    }
+    const empty_padme_support = empty_query and after_query + 1 < frame.fire_task_gate_count and
+        frame.fire_task_gates[query_index].value == 0 and
+        !s.early_actor_gates.isSet(after_query) and padmeSupportNoOp(frame, after_query, frame.fire_task_gates[query_index].payload.spellit.clock);
+    const next_index = after_query + @intFromBool(empty_padme_support);
     if (next_index >= frame.fire_task_gate_count) return;
     const previous = &frame.fire_task_gates[cursor - 1];
     const next = &frame.fire_task_gates[next_index];
@@ -429,8 +450,9 @@ fn skipSpellItNoOp(op: *const s.Lease, actor: usize, kind: u32, state: [*]const 
     switch (kind) {
         p.SYNC_ACTOR_CHARACTER_MOTION => {
             const matches_party = if (frame.level == 74)
-                previous.character == 188 and (next.character == 199 or
-                    (next.character == 184 and !manager_declined and
+                previous.character == 188 and ((next.character == 199 and
+                    (!empty_padme_support or followedByManagerChecks(frame, next_index, next, clock, 0))) or
+                    (next.character == 184 and !manager_declined and !empty_padme_support and
                         (!empty_query or followedByManagerChecks(frame, next_index, next, clock, 0))))
             else
                 previous.character == 176 and next.character == 138;
@@ -451,7 +473,6 @@ fn skipSpellItNoOp(op: *const s.Lease, actor: usize, kind: u32, state: [*]const 
             entry.value != outcome or entry.payload.state.repeat != clock or !equal(&prior_identity, &s.reference(entry))) return;
     }
     if (empty_query) {
-        const query_index = next_index - 1;
         const query = &frame.fire_task_gates[query_index];
         if (s.early_actor_gates.isSet(query_index) or query.payload.spellit.clock != clock or
             query.payload.spellit.manager_class != 0x84c2ac or query.payload.spellit.caller_site != 0x457f0a or
@@ -585,7 +606,13 @@ fn skipDeniedPadmeBeforeObiWan(op: *const s.Lease, actor: usize, clock: u32) voi
             !equal(&identity, &s.reference(entry))) return;
     }
     const padme = s.entities_resolve_reference(&identity);
-    if (padme != s.read(usize, 0xfb4940) or !s.valid(padme, 0x1440) or s.read(f32, padme + 0x24) >= -17 or s.read(f32, padme + 0x2c) <= 24) return;
+    if (!s.valid(padme, 0x1440)) return;
+    const x = s.read(f32, padme + 0x24);
+    const z = s.read(f32, padme + 0x2c);
+    const host_bomb_room = padme == s.read(usize, 0xfb4940) and x < -17 and z > 24;
+    const guest_bomb_approach = padme == s.read(usize, 0xfb4944) and actor == s.read(usize, 0xfb4940) and
+        x > -12 and x < -6 and z > 14 and z < 20 and s.read(f32, padme + 0x28) > 1;
+    if (!host_bomb_room and !guest_bomb_approach) return;
     if (s.entities_resolve_reference(&s.reference(next)) == actor and s.live(op)) s.fire_task_cursor = next_index;
 }
 
