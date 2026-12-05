@@ -14,6 +14,7 @@ const ProxyTick = *const fn () callconv(.c) void;
 var pending: ?Request = null;
 var pending_epoch: u32 = 0;
 var notify: ?ProxyTick = null;
+var inspect: ?ProxyTick = null;
 var core_resolved = false;
 var pending_collider: ?u64 = null;
 var pending_environment: ?struct { request: EnvironmentRequest, site: u32 } = null;
@@ -156,6 +157,10 @@ pub fn colliderTick() bool {
     return t.ready();
 }
 
+pub export fn clonewars_sdk_scene_inspect_supported_v1() callconv(.c) c_int {
+    return 1;
+}
+
 // The native tick is the same execution point for the host and guest.
 pub fn tick() bool {
     const saved = s.win.GetLastError();
@@ -165,6 +170,15 @@ pub fn tick() bool {
         core_resolved = true;
         const address = s.win.coreExport("lego_core_simulation_tick_v1");
         if (address != 0) notify = @ptrFromInt(address);
+        const scene_inspect = s.win.coreExport("lego_core_scene_inspect_v1");
+        if (scene_inspect != 0) inspect = @ptrFromInt(scene_inspect);
+    }
+    if (inspect) |callback| {
+        var machine: s.Machine = undefined;
+        machine.capture();
+        callback();
+        machine.restore();
+        if (!t.ready()) return false;
     }
 
     var request: Request = undefined;
