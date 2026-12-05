@@ -14,7 +14,9 @@ pub export fn geonosis_contact_visibility(reference: usize, profile: usize, sour
         s.read(u8, 0xe91949) != 0 or !s.valid(profile, 1) or s.read(u8, profile) != 58 or
         !s.valid(reference, 8) or s.read(u8, reference + 4) & 15 != 2) return native_value;
     const actor = s.read(usize, reference);
-    if (!s.valid(actor, 0x1440) or s.read(i16, actor + 0xdc0) != 356) return native_value;
+    if (!s.valid(actor, 0x1440)) return native_value;
+    const character = s.read(i16, actor + 0xdc0);
+    if (character != 356 and character != 326) return native_value;
     const component = s.read(usize, actor + 0x142c);
     if (!s.valid(component, 0x70) or s.read(usize, component + 0x6c) == 0) return native_value;
 

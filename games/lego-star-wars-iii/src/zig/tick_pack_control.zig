@@ -114,7 +114,7 @@ pub export fn native_pack_hit_seed_bridge(member: usize, at: u32, native_stack: 
 }
 pub export var clonewars_pack_rearm_completion_corrections: u32 = 0;
 pub export fn native_pack_rearm_completion(member: usize, completed: u32) u32 {
-    if (completed != 0 or !s.ready() or s.host or s.frame.?.level != 79) return completed;
+    if (completed != 0 or !s.ready() or s.host) return completed;
     const gates = s.expected(7) orelse return completed;
     if (gates[0].site != v.PACK_REARM_MEMBER or gates[1].site != v.PACK_REARM_SEED or gates[2].site != v.PACK_POSE_COMMIT) return completed;
     const clock = s.clock();
@@ -126,6 +126,17 @@ pub export fn native_pack_rearm_completion(member: usize, completed: u32) u32 {
     if (gates[0].value != rearm.key() or gates[2].value != pose.key() or !s.ready()) return completed;
     clonewars_pack_rearm_completion_corrections +%= 1;
     return 1;
+}
+pub export fn native_pack_rearm_clearance(member: usize, local: u32) u32 {
+    if (local == 0) return native_pack_rearm_completion(member, 0);
+    if (!s.ready() or s.host) return local;
+    const next = s.firstExpected() orelse return local;
+    if (next.site != v.PACK_POSE_COMMIT or next.clock != s.clock()) return local;
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    const pose = identity.resolve(member, false) orelse return local;
+    if (!s.ready() or next.value != pose.key()) return local;
+    return 0;
 }
 pub export fn native_pack_rearm_seed(member: usize) void {
     seed(member, v.PACK_REARM_MEMBER, v.PACK_REARM_SEED, true, true, null);
@@ -167,11 +178,12 @@ pub export fn native_pack_mode(member: usize, entry: usize) void {
     const id = identity.resolve(member, false) orelse return;
     const three = s.expected(3);
     const mode = if (s.host) local else if (three) |e| e[2].value else local;
-    const dying = mode & 255 == 9;
+    // Both handlers branch on the vertical motion and landing flags before requesting animation.
+    const airborne = mode & 255 == 9 or mode & 255 == s.valid.pack_knockdown_mode;
     const death_sites = [_]u32{ v.PACK_DEATH_VERTICAL, v.PACK_DEATH_SPEED, v.PACK_DEATH_FLAGS };
     var death_local: [3]u32 = @splat(0);
     var death_source: [3]u32 = @splat(0);
-    if (dying) {
+    if (airborne) {
         if (!s.readable(member, 0x92)) {
             s.fail(4, at, s.clock(), expected);
             return;
@@ -199,7 +211,7 @@ pub export fn native_pack_mode(member: usize, entry: usize) void {
         }
     }
     if (s.host) {
-        if (!s.capacity(if (dying) 6 else if (mode & 255 == 18) 3 + s.site.PACK_FIRE_FIELDS else 3, at)) return;
+        if (!s.capacity(if (airborne) 6 else if (mode & 255 == 18) 3 + s.site.PACK_FIRE_FIELDS else 3, at)) return;
     } else if (three == null or three.?[0].site != at or three.?[0].clock != s.clock() or three.?[0].value != id.index or three.?[1].site != v.PACK_MODE_WITNESS or three.?[1].clock != s.clock() or three.?[1].value != id.witness or three.?[2].site != v.PACK_MODE_VALUE or three.?[2].clock != s.clock() or !s.valid.gateValid(three.?[2])) {
         if (s.clonewars_native_tick_failure[0] == 0) s.clonewars_native_tick_failure[8..16].* = .{ id.index, id.witness, if (expected) |e| e.value else 0xffffffff, if (s.expected(2)) |e| e[1].value else 0, load(u32, member + 0x6c), load(u32, member + 0x70), load(u32, pack + 0xf8), load(u32, pack + 0xfc) };
         s.fail(2, at, s.clock(), expected);
@@ -214,7 +226,7 @@ pub export fn native_pack_mode(member: usize, entry: usize) void {
         store(u8, entry, @truncate(source >> 8 & 1));
         store(u8, member + 0x63, load(u8, member + 0x63) & 0xef | @as(u8, @truncate(source >> 5 & 0x10)));
     }
-    if (dying and !s.failed) {
+    if (airborne and !s.failed) {
         var ignored: [3]u32 = undefined;
         s.run(&death_local, &death_sites, &ignored);
         if (s.ready()) {
@@ -230,6 +242,8 @@ pub export fn native_pack_mode(member: usize, entry: usize) void {
 }
 export const pack_rearm_completed: usize = 0x460655;
 export const pack_rearm_pending: usize = 0x460741;
+export const pack_rearm_clear: usize = 0x460699;
+export const pack_rearm_blocked: usize = 0x46068c;
 comptime {
     asm (
         \\.text
@@ -262,6 +276,35 @@ comptime {
         \\1: jmp *_pack_rearm_completed
         \\2: popfl
         \\    jmp *_pack_rearm_pending
+        \\.globl _native_pack_rearm_clearance_input
+        \\_native_pack_rearm_clearance_input:
+        \\    pushfl
+        \\    pushal
+        \\    movl %esp,%eax
+        \\    subl $544,%esp
+        \\    andl $-16,%esp
+        \\    movl %eax,512(%esp)
+        \\    fxsave (%esp)
+        \\    fninit
+        \\    movl $0x1f80,516(%esp)
+        \\    ldmxcsr 516(%esp)
+        \\    cld
+        \\    movzbl 112(%eax),%edx
+        \\    andl $8,%edx
+        \\    subl $8,%esp
+        \\    pushl %edx
+        \\    pushl 4(%eax)
+        \\    call _native_pack_rearm_clearance
+        \\    addl $16,%esp
+        \\    fxrstor (%esp)
+        \\    movl 512(%esp),%esp
+        \\    testl %eax,%eax
+        \\    popal
+        \\    jz 3f
+        \\    popfl
+        \\    jmp *_pack_rearm_clear
+        \\3: popfl
+        \\    jmp *_pack_rearm_blocked
     );
 }
 pub export fn native_pack_mode_checked(member: usize, entry: usize) u32 {

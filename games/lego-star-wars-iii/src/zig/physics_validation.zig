@@ -109,7 +109,7 @@ pub fn valid(choice: *const p.SyncPhysicsChoice) bool {
         },
         p.SYNC_PHYSICS_RTS_VISIBILITY => {
             const s = &u.world;
-            return (choice.site == 0x5525e0 or choice.site == 0x546674 or choice.site == 0x561ba9) and s.value <= 1 and address(s.gizmo_class) and
+            return (choice.site == 0x5525e0 or choice.site == 0x546674 or choice.site == 0x561ba9 or choice.site == breakup.rts_destruction_visibility_site) and s.value <= 1 and address(s.gizmo_class) and
                 s.gizmo_ordinal < 65536 and nonzero(s.source_name) and emptyTail(s, 32);
         },
         p.SYNC_PHYSICS_RTS_GENERATOR => {

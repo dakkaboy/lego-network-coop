@@ -27,6 +27,7 @@ extern fn native_pack_attack_seed_input() void;
 extern fn native_pack_mode_input() void;
 extern fn native_pack_rearm_seed_input() void;
 extern fn native_pack_rearm_completion_input() void;
+extern fn native_pack_rearm_clearance_input() void;
 extern fn native_pack_formation_input() void;
 extern fn native_fire_visibility_input() void;
 extern fn native_rts_turret_aim_input() void;
@@ -48,7 +49,7 @@ extern fn native_rts_wait_sample_input() void;
 extern fn native_rts_wait_seed_input() void;
 extern fn native_pack_spawn_rng_input() void;
 extern fn native_pack_spawn_birth_input() void;
-pub fn patches() [55]hook.Patch {
+pub fn patches() [56]hook.Patch {
     return [_]hook.Patch{
         .{ .address = s.site.SWAMP_DROID_MODEL_BRANCH, .expected = "\x0f\xb7\x83\xf4\x02\x00\x00\x66\x83\xf8\x16\x75\x16\xf7\x83\x84\x0c\x00\x00\x00\x00\x10\x00\x75\x0a", .target = @intFromPtr(&@import("tick_swamp_droid.zig").swamp_droid_model_thunk), .opcode = 0xe9 },
         .{ .address = s.site.SWAMP_PERISCOPE_QUERY, .expected = "\xe8\x8c\xfd\xff\xff", .target = @intFromPtr(&@import("tick_swamp_periscope.zig").swamp_periscope_query_thunk), .opcode = 0xe8 },
@@ -84,6 +85,7 @@ pub fn patches() [55]hook.Patch {
         .{ .address = s.site.PACK_TIMER_MEMBER, .expected = "\xe8\xa7\x5c\x27\x00", .target = @intFromPtr(&native_pack_attack_seed_input), .opcode = 0xe8 },
         .{ .address = s.site.PACK_MODE_MEMBER, .expected = "\x0f\xb6\x46\x60\x83\xf8\x1d", .target = @intFromPtr(&native_pack_mode_input), .opcode = 0xe9 },
         .{ .address = 0x46064d, .expected = "\x84\xc0\x0f\x84\xec\x00\x00\x00", .target = @intFromPtr(&native_pack_rearm_completion_input), .opcode = 0xe9 },
+        .{ .address = 0x460685, .expected = "\xf6\x44\x24\x4c\x08\x75\x0d", .target = @intFromPtr(&native_pack_rearm_clearance_input), .opcode = 0xe9 },
         .{ .address = s.site.PACK_REARM_MEMBER, .expected = "\xe8\xc6\x59\x27\x00", .target = @intFromPtr(&native_pack_rearm_seed_input), .opcode = 0xe8 },
         .{ .address = 0x4604b3, .expected = "\x74\x3f\xd9\x44\x24\x20", .target = @intFromPtr(&native_pack_formation_input), .opcode = 0xe9 },
         .{ .address = s.site.FIRE_VISIBILITY, .expected = "\xe8\x78\x8a\xb8\xff", .target = @intFromPtr(&native_fire_visibility_input), .opcode = 0xe8 },

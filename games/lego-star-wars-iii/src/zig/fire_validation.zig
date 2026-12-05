@@ -86,11 +86,11 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
             (if (g.flags == 2) zeros(&data.storage) else v.finite(data.tube_position)),
         p.SYNC_ACTOR_PROJECTILE_BRANCH => return g.action == 0 and data.projectile_branch[1] != 0 and
             ((g.flags == 0 and g.character == 184 and g.value >= 0 and g.value <= 2) or
-                (g.flags == 1 and (g.character == 156 or g.character == 184 or g.character == 188) and g.value == 1) or
+                (g.flags == 1 and (g.character == 156 or g.character == 184 or g.character == 188 or g.character == 321) and g.value == 1) or
                 (g.flags == 2 and (g.character == 184 or g.character == 156) and boolean) or
                 (g.flags == 3 and g.value == 1 and (((g.character == 400 or g.character == 428) and data.projectile_branch[1] == 10) or
                     ((g.character == 326 or g.character == 356) and data.projectile_branch[1] == 2))) or
-                (g.flags == p.SYNC_GEONOSIS_CONTACT_VISIBILITY and g.character == 356 and boolean and
+                (g.flags == p.SYNC_GEONOSIS_CONTACT_VISIBILITY and (g.character == 356 or g.character == 326) and boolean and
                     data.projectile_branch[1] == p.SYNC_GEONOSIS_CONTACT_VISIBILITY_SITE)),
         p.SYNC_ACTOR_SABER_TARGET => return clean and (g.character == 184 or g.character == 191) and g.value == 0 and saberQueueValid(&data.saber_target),
         p.SYNC_ACTOR_LAB_SABER_DAMAGE => return clean and g.character == 321 and g.value >= 0 and g.value <= 127,

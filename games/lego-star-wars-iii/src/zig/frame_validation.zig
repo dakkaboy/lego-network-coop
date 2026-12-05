@@ -63,6 +63,7 @@ pub fn valid(f: *const p.SyncFrame, bytes: u32) bool {
     for (f.fire_task_gates[0..f.fire_task_gate_count]) |*gate| {
         if (!fire.valid(gate)) return false;
         if (gate.kind == p.SYNC_ACTOR_PROJECTILE_BRANCH and gate.flags == p.SYNC_GEONOSIS_CONTACT_VISIBILITY and f.level != 79) return false;
+        if (gate.kind == p.SYNC_ACTOR_PROJECTILE_BRANCH and gate.flags == 1 and gate.character == 321 and f.level != 74) return false;
         if (gate.kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and
             (gate.flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET or gate.flags == p.SYNC_PERCEPTION_SCRIPT_ASSIGNED_TARGET) and f.level != 70) return false;
     }

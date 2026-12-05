@@ -1,5 +1,6 @@
 const p = @import("protocol.zig");
 const s = @import("tick_sites.zig");
+pub const pack_knockdown_mode: u32 = 28;
 const fire_sites = blk: {
     var values: [s.PACK_FIRE_FIELDS]u32 = undefined;
     for (&values, 0..) |*value, i| value.* = s.PACK_FIRE_TARGET + i;
@@ -253,7 +254,7 @@ pub fn streamValid(gates: []const p.SyncTickGate) bool {
                 if (!matches(gates[i + count ..], &s.pack_behavior_march_sites) or gates[i + count].clock != gate.clock) return false;
                 count += s.pack_behavior_march_sites.len;
             }
-            if (gate.site == s.PACK_MODE_MEMBER and gates[i + 2].value & 0xff == 9) {
+            if (gate.site == s.PACK_MODE_MEMBER and (gates[i + 2].value & 0xff == 9 or gates[i + 2].value & 0xff == pack_knockdown_mode)) {
                 if (!matches(gates[i + count ..], &death_sites) or gates[i + count].clock != gate.clock) return false;
                 count += death_sites.len;
             }

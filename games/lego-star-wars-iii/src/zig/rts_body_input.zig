@@ -6,18 +6,22 @@ const Machine = @import("machine_environment.zig").Environment;
 const win = @import("win32.zig");
 const equal = @import("validation.zig").equal;
 const physics = @import("physics_validation.zig");
+const destruction_site = @import("breakup_source.zig").rts_destruction_visibility_site;
 const Update = *const fn (usize, u32, u32) callconv(.{ .x86_thiscall = .{} }) void;
 const VisibilityUpdate = *const fn (usize, u32) callconv(.{ .x86_thiscall = .{} }) void;
 const Apply = *const fn (usize, [*]const f32) callconv(.{ .x86_thiscall = .{} }) void;
 const Scope = struct { machine: Machine, token: Token, source: types.Body, object: usize, state: u32, flag: u32, clock: u32, original: Update, bound: bool };
-const VisibilityScope = struct { machine: Machine, token: Token, source: types.Object, object: usize, clock: u32, delta: u32, site: u32, original: ?VisibilityUpdate, bound: bool };
+const VisibilityScope = struct { machine: Machine, token: Token, source: types.Object, object: usize, clock: u32, delta: u32, site: u32, original: ?VisibilityUpdate, bound: bool, hidden: u32 };
 pub export var clonewars_rts_body_input_debug: [4]u32 = @splat(0);
 pub export var clonewars_rts_body_input_failure: [12]u32 = @splat(0);
 pub export var clonewars_rts_visibility_input_debug: [4]u32 = @splat(0);
 pub export var clonewars_rts_visibility_input_failure: [12]u32 = @splat(0);
 pub export var clonewars_rts_attack_visibility_debug: [4]u32 = @splat(0);
 pub export var clonewars_rts_turret_visibility_debug: [4]u32 = @splat(0);
+pub export var clonewars_rts_destruction_visibility_debug: [2]u32 = @splat(0);
 export var attack_visibility_resume: usize = 0x54667b;
+export const destruction_visibility_resume: usize = 0x54ee20;
+export const destruction_visibility_missing: usize = 0x54ef5e;
 extern fn coherent_frame_get(*Token, u32) c_int;
 extern fn coherent_frame_valid(*const Token, u32) c_int;
 extern fn native_rts_body_source(usize, u32, *types.Body) c_int;
@@ -26,6 +30,7 @@ extern fn physics_world_input(*p.SyncPhysicsChoice, *const Token) c_int;
 extern fn game_sync_native_fault(c_int) void;
 extern fn constructor_lexical_seh(usize, *const fn (usize) callconv(.c) usize, *const fn (usize) callconv(.c) void) usize;
 extern fn rts_attack_visibility_input_bridge() void;
+extern fn rts_destruction_visibility_input_bridge() void;
 fn live(s: anytype) bool {
     return coherent_frame_valid(&s.token, 4) != 0 and win.load(u32, 0xfb4b6c) == s.clock;
 }
@@ -147,7 +152,7 @@ fn visibilityInvoke(address: usize) callconv(.c) usize {
         c.site = s.site;
         const v = &c.payload.world;
         v.clock = s.clock;
-        v.value = win.load(u8, s.source.pad + 0x27d);
+        v.value = if (s.site == destruction_site) s.hidden else win.load(u8, s.source.pad + 0x27d);
         v.source_name = s.source.key;
         v.gizmo_class = s.source.object_class;
         v.gizmo_ordinal = s.source.ordinal;
@@ -173,7 +178,13 @@ fn visibilityInvoke(address: usize) callconv(.c) usize {
             clonewars_rts_turret_visibility_debug[1] +%= @intFromBool(v.value != before.payload.world.value);
             clonewars_rts_turret_visibility_debug[2..4].* = .{ before.payload.world.value, v.value };
         }
-        win.store(u8, s.source.pad + 0x27d, @truncate(v.value));
+        if (s.site == destruction_site) {
+            clonewars_rts_destruction_visibility_debug[0] +%= 1;
+            clonewars_rts_destruction_visibility_debug[1] +%= @intFromBool(s.hidden != v.value);
+            s.hidden = v.value;
+        } else {
+            win.store(u8, s.source.pad + 0x27d, @truncate(v.value));
+        }
         clonewars_rts_visibility_input_debug[0] +%= 1;
         if (s.site == 0x546674) clonewars_rts_visibility_input_debug[2] +%= 1;
         if (v.value != before.payload.world.value) clonewars_rts_visibility_input_debug[1] +%= 1;
@@ -185,7 +196,7 @@ fn visibilityInvoke(address: usize) callconv(.c) usize {
     }
     return 0;
 }
-pub export fn rts_visibility_input_update(object: usize, delta: u32, original: ?VisibilityUpdate, site: u32) void {
+fn visibilityInput(object: usize, delta: u32, original: ?VisibilityUpdate, site: u32, hidden: u32) u32 {
     var s: VisibilityScope = undefined;
     s.machine.capture();
     s.token = std.mem.zeroes(Token);
@@ -196,8 +207,17 @@ pub export fn rts_visibility_input_update(object: usize, delta: u32, original: ?
     s.original = original;
     s.clock = win.load(u32, 0xfb4b6c);
     s.bound = coherent_frame_get(&s.token, 4) != 0;
+    s.hidden = hidden;
     _ = constructor_lexical_seh(@intFromPtr(&s), visibilityInvoke, abort);
     s.machine.restore();
+    return s.hidden;
+}
+pub export fn rts_visibility_input_update(object: usize, delta: u32, original: ?VisibilityUpdate, site: u32) void {
+    _ = visibilityInput(object, delta, original, site, 0);
+}
+pub export fn rts_destruction_visibility_input(object: usize, hidden: u32) u32 {
+    if (win.load(i32, 0xfb8438) != 79) return hidden;
+    return visibilityInput(object, 0, null, destruction_site, hidden);
 }
 pub export fn rts_attack_visibility_input(object: usize) void {
     rts_visibility_input_update(object, 0, null, 0x546674);
@@ -209,6 +229,7 @@ pub export fn rts_visibility_attack_install() c_int {
     const patches = [_]@import("hook_transaction.zig").Patch{
         .{ .address = 0x546671, .expected = "\x8b\x43\x24\x80\xb8\x7d\x02\x00\x00\x00", .target = @intFromPtr(&rts_attack_visibility_input_bridge) },
         .{ .address = 0x561ba9, .expected = "\xe8\x62\x4f\xfe\xff", .target = @intFromPtr(&rts_turret_visibility_input), .opcode = 0xe8 },
+        .{ .address = destruction_site, .expected = "\x85\xdb\x0f\x84\x3e\x01\x00\x00", .target = @intFromPtr(&rts_destruction_visibility_input_bridge) },
     };
     return @intFromBool(@import("hook_transaction.zig").apply(&patches));
 }

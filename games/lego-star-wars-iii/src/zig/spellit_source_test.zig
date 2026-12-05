@@ -356,6 +356,36 @@ pub fn main() void {
     win.store(f32, shape + 0x20, -0.01);
     check(@src(), !level.source(body, &support_key));
 
+    bytes(filename, "Rookies_A_temp.led\x00");
+    bytes(body_name, "Shiny_S_Crate_2\x00");
+    put(receiver, 0xc20f64);
+    put(second_receiver, 0xc20f64);
+    put(body, 0xc69eac);
+    put(second_body, 0xc69eac);
+    put(shape, 0xc695d4);
+    put(second_shape, 0xc695d4);
+    bytes(counted, "\x07#2588\x00");
+    bytes(counted + 32, "\x07#2582\x00");
+    put(second_receiver + 0xc, counted + 32);
+    win.store([3]u32, receiver + 0x70, .{ 0xbfb183f9, 0x3ecadff8, 0x40235f70 });
+    win.store([3]u32, second_receiver + 0x70, .{ 0xbed69446, 0x3ecadff8, 0x402c26aa });
+    check(@src(), level.source(body, &support_key) and level.source(second_body, &second_key));
+    const rookies_key = support_key;
+    check(@src(), !std.mem.eql(u32, &rookies_key, &second_key) and level.resolve(second_key[0], second_key[1]) == second_body);
+    bytes(counted, "\x07#1661\x00");
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &rookies_key, &support_key));
+    check(@src(), level.resolve(rookies_key[0], rookies_key[1]) == body);
+    win.store([3]u32, second_receiver + 0x70, win.load([3]u32, receiver + 0x70));
+    check(@src(), !level.source(body, &support_key) and level.resolve(rookies_key[0], rookies_key[1]) == 0);
+
+    bytes(filename, "DestroyMalevolence_A_temp.led\x00");
+    win.store([3]u32, second_receiver + 0x70, .{ 0xbed69446, 0x3ecadff8, 0x402c26aa });
+    check(@src(), level.source(body, &support_key) and !std.mem.eql(u32, &rookies_key, &support_key));
+    const malevolence_key = support_key;
+    bytes(counted, "\x07#2588\x00");
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &malevolence_key, &support_key));
+    check(@src(), level.resolve(malevolence_key[0], malevolence_key[1]) == body);
+
     bytes(filename, "ZilloBeast_B_temp.led\x00");
     bytes(body_name, "plate_grey_solid\x00");
     bytes(counted, &.{ 7, '#', '3', '4', '0', '4', 0 });

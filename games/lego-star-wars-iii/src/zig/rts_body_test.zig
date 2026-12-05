@@ -270,6 +270,14 @@ pub fn main() void {
     pad[0x27d] = 0;
     win.SetLastError(123);
     check(@src(), attack_visibility_flags(@intFromPtr(&obj)) & 0x40 == 0 and pad[0x27d] == 1 and win.GetLastError() == 123);
+    prior = inputs;
+    win.store(i32, 0xfb8438, 78);
+    check(@src(), input.rts_destruction_visibility_input(@intFromPtr(&obj), 0) == 0 and inputs == prior);
+    win.store(i32, 0xfb8438, 79);
+    check(@src(), input.rts_destruction_visibility_input(@intFromPtr(&obj), 0) == 1 and pad[0x27d] == 1);
+    canonical_visibility = 0;
+    check(@src(), input.rts_destruction_visibility_input(@intFromPtr(&obj), 1) == 0 and pad[0x27d] == 1 and inputs == prior + 2 and win.GetLastError() == 123);
+    canonical_visibility = 1;
     mode = 11;
     pad[0x27d] = 0;
     win.SetLastError(123);
@@ -356,7 +364,9 @@ pub fn main() void {
     check(@src(), input.rts_visibility_attack_install() == 0 and win.load(u8, 0x546671) == 0x8b);
     check(@src(), win.VirtualProtect(0x561ba9, 5, 0x40, &protection) != 0);
     @memcpy(@as([*]u8, @ptrFromInt(0x561ba9))[0..5], "\xe8\x62\x4f\xfe\xff");
+    check(@src(), win.VirtualProtect(0x54ee18, 8, 0x40, &protection) != 0);
+    @memcpy(@as([*]u8, @ptrFromInt(0x54ee18))[0..8], "\x85\xdb\x0f\x84\x3e\x01\x00\x00");
     check(@src(), input.rts_visibility_attack_install() == 1);
-    check(@src(), win.load(u8, 0x546671) == 0xe9 and win.load(u8, 0x561ba9) == 0xe8);
+    check(@src(), win.load(u8, 0x546671) == 0xe9 and win.load(u8, 0x561ba9) == 0xe8 and win.load(u8, 0x54ee18) == 0xe9);
     check(@src(), 0x561bae +% win.load(usize, 0x561baa) == @intFromPtr(&input.rts_turret_visibility_input));
 }

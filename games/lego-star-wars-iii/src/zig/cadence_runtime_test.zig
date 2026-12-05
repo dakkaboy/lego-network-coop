@@ -99,6 +99,7 @@ export fn entities_observed_generation(_: usize) u32 {
 }
 export fn entities_observed_identity(a: usize, slot: *u32, generation: *u32) c_int {
     if ((mode == 60 or mode == 62) and a == runtime) return 0;
+    if (mode == 63 and a == actor) return 0;
     slot.* = (if (a == actor) @as(u32, 7) else 8) - @as(u32, if (mode == 59) 7 else 0);
     generation.* = if (client and mode == 17) 20 else 19;
     return @intFromBool(a != 0);
@@ -119,7 +120,7 @@ export fn entities_actor(slot: u32, generation: u32) usize {
     return if (slot == 7) actor else other;
 }
 export fn entities_retained_actor(slot: u32, generation: u32) usize {
-    return if (mode == 62 and slot == 7 and generation == 19) actor else 0;
+    return if ((mode == 62 or mode == 63) and slot == 7 and generation == 19) actor else 0;
 }
 export fn entities_resolve_reference(state: *const p.SyncActor) usize {
     resolves += 1;
@@ -1491,13 +1492,13 @@ fn blueShadowPlayerProjectileContact(level: i32, character: u16, id: u32, weapon
     check(@src(), hit(actor, body) == 1 and hit(actor, body) == 0);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
-fn geonosisContactVisibility() void {
+fn geonosisContactVisibility(character: i16) void {
     const resolve = @import("geonosis_contact_visibility.zig").geonosis_contact_visibility;
     const valid_gate = @import("fire_validation.zig").valid;
     mode = 58;
     setup();
     frame.level = 79;
-    win.store(i16, actor + 0xdc0, 356);
+    win.store(i16, actor + 0xdc0, character);
     win.store(u8, actor + 0xdde, 15);
     win.store(u8, 0xe91949, 0);
     put(component + 0x6c, competitor);
@@ -1516,6 +1517,9 @@ fn geonosisContactVisibility() void {
     var lease: s.Lease = undefined;
     check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
     check(@src(), resolve(wrapper, resource, 0, 0x12340001) == 0x12340001 and frame.fire_task_gate_count == 0);
+    win.store(u8, resource, 200);
+    check(@src(), resolve(wrapper, resource, 1, 0x12340001) == 0x12340001 and frame.fire_task_gate_count == 0);
+    win.store(u8, resource, 58);
     put(component + 0x6c, 0);
     check(@src(), resolve(wrapper, resource, 1, 0x12340001) == 0x12340001 and frame.fire_task_gate_count == 0);
     put(component + 0x6c, competitor);
@@ -2546,14 +2550,14 @@ fn blueShadowReleasedAim() void {
     check(@src(), fault == 14 and ci.cadence_finish() == 0 and ci.cadence_abort_frame(&lease) != 0);
 }
 
-fn blueShadowRecordedAim(level: i32, retained_lift_target: bool, corridor_droid: bool) void {
+fn blueShadowRecordedAim(level: i32, retained_lift_target: bool, corridor_droid: bool, bomb_room_droid: bool) void {
     const stale = level != 70;
     mode = if (stale) 60 else 59;
     setup();
     frame.level = level;
-    win.store(u16, actor + 0xdc0, if (level == 73) 138 else if (stale) 184 else 191);
+    win.store(u16, actor + 0xdc0, if (level == 73) 138 else if (bomb_room_droid) 188 else if (stale) 184 else 191);
     win.store(f32, actor + 0x24, 39);
-    win.store(f32, other + 0x24, if (corridor_droid) 3.1796846 else 41);
+    win.store(f32, other + 0x24, if (corridor_droid) 3.1796846 else if (bomb_room_droid) -21.9 else 41);
     win.store(u8, actor + 0xdde, 4);
     win.store(u16, other + 0xdc0, if (level == 73 or corridor_droid) 333 else 321);
     win.store(u16, component + 0xdc0, if (corridor_droid) 199 else 181);
@@ -2578,6 +2582,16 @@ fn blueShadowRecordedAim(level: i32, retained_lift_target: bool, corridor_droid:
 
     client = true;
     token.release += 1;
+    if (bomb_room_droid) {
+        mode = 63;
+        put(actor + 0x50, 0x8005);
+        put(other + 0xbdc, 0);
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        check(@src(), ct.cadence_prepare_aim_task(other, task) == 1 and s.fire_task_cursor == 1);
+        check(@src(), win.load(usize, task + 0x10) == actor and win.load(usize, other + 0xbdc) == 0);
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+        return;
+    }
     const stale_target = if (stale) runtime else 0;
     put(task + 0x10, stale_target);
     put(other + 0xbdc, if (level == 73 or retained_lift_target) actor else stale_target);
@@ -2966,7 +2980,8 @@ pub fn main() void {
     arenaRunRandomAbi();
     rylothFighterDeath();
     geonosisVehicleDeath();
-    geonosisContactVisibility();
+    geonosisContactVisibility(356);
+    geonosisContactVisibility(326);
     geonosisOwnerlessImpact(428, 10, 0);
     geonosisOwnerlessImpact(400, 10, 0);
     geonosisOwnerlessImpact(326, 2, 0x1fbf);
@@ -2976,6 +2991,7 @@ pub fn main() void {
     blueShadowProjectileAction(71, 156);
     blueShadowPlayerProjectileContact(71, 156, 3432, 7);
     blueShadowPlayerProjectileContact(74, 188, 1268, 7);
+    blueShadowPlayerProjectileContact(74, 321, 1832, 7);
     blueShadowPlayerProjectileContact(73, 184, 314, 9);
     blueShadowVindiSupport(321);
     blueShadowVindiSupport(333);
@@ -3138,11 +3154,12 @@ fn arenaRunRandomChecks() void {
     blueShadowDroidMotionOrder(333, false, true);
     blueShadowDroidMotionOrder(437, false, false);
     blueShadowReleasedAim();
-    blueShadowRecordedAim(70, false, false);
-    blueShadowRecordedAim(73, false, false);
-    blueShadowRecordedAim(74, false, false);
-    blueShadowRecordedAim(74, true, false);
-    blueShadowRecordedAim(74, true, true);
+    blueShadowRecordedAim(70, false, false, false);
+    blueShadowRecordedAim(73, false, false, false);
+    blueShadowRecordedAim(74, false, false, false);
+    blueShadowRecordedAim(74, true, false, false);
+    blueShadowRecordedAim(74, true, true, false);
+    blueShadowRecordedAim(74, false, false, true);
     blueShadowGuestOnlyAim(false, 0, 321, false);
     blueShadowGuestOnlyAim(false, 0, 321, true);
     blueShadowGuestOnlyAim(true, 0, 321, false);

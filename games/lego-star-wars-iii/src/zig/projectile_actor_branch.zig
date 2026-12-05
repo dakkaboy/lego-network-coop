@@ -98,7 +98,8 @@ pub export fn projectile_player_hit(actor: usize, object: usize) c_int {
     const frame = s.journal.frame.?;
     const character = s.read(i16, actor + 0xdc0);
     const lab_anakin = frame.level == 73 and character == 184;
-    if (!(lab_anakin or (frame.level == 71 and character == 156) or (frame.level == 74 and character == 188))) return 1;
+    const blue_shadow_d = frame.level == 74 and (character == 188 or character == 321);
+    if (!(lab_anakin or (frame.level == 71 and character == 156) or blue_shadow_d)) return 1;
     var identity: shot.Identity = undefined;
     if (projectiles_observe_live(object, &identity) != 1 or !s.live(&lease)) return 1;
     if (identity.weapon != (if (lab_anakin) @as(i32, 9) else 7)) return 1;
@@ -106,7 +107,9 @@ pub export fn projectile_player_hit(actor: usize, object: usize) c_int {
     if (s.journal.host == 0) {
         if (s.fire_task_cursor >= frame.fire_task_gate_count) return 0;
         const next = &frame.fire_task_gates[s.fire_task_cursor];
-        if (next.kind != p.SYNC_ACTOR_PROJECTILE_BRANCH or next.flags != 1 or
+        const slot = s.entities_slot(actor);
+        if (next.kind != p.SYNC_ACTOR_PROJECTILE_BRANCH or next.flags != 1 or slot < 0 or
+            next.slot != @as(u32, @intCast(slot)) or next.generation != s.entities_observed_generation(actor) or
             next.payload.projectile_branch[0] != context[0] or next.payload.projectile_branch[1] != context[1]) return 0;
     }
     return @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_PROJECTILE_BRANCH, 1, 0, 1, @ptrCast(&context), &clonewars_projectile_actor_branch_debug);

@@ -45,13 +45,17 @@ fn staleBlueShadowAimTarget(op: *const s.Lease, actor: usize, task_target: usize
         s.valid(player_two, 0x1440) and read(u16, player_two + 0xdc0) == 199;
     const regrouping_droid = frame.level == 74 and droid == 321 and
         s.valid(player_two, 0x1440) and read(u16, player_two + 0xdc0) == 199;
+    const bomb_room_droid = frame.level == 74 and droid == 321 and read(f32, actor + 0x24) < -20 and
+        read(usize, actor + 0xbdc) == 0 and s.valid(task_target, 0x1440) and
+        read(u16, task_target + 0xdc0) == 188 and read(u32, task_target + 0x50) & 3 == 1;
     const lift = regrouping_droid or (frame.level == 74 and droid == 321 and read(f32, actor + 0x24) > 30) or corridor_droid;
     const obi_wan = if (frame.level == 73 and (droid == 321 or droid == 333)) read(usize, 0xfb4944) else 0;
     const lab_exit = s.valid(obi_wan, 0x1440) and read(u16, obi_wan + 0xdc0) == 181;
-    if (!lift and !lab_exit) return null;
+    if (!lift and !lab_exit and !bomb_room_droid) return null;
     const expected = &frame.fire_task_gates[s.fire_task_cursor];
     const aim = &expected.payload.aim;
     if (expected.kind != p.SYNC_ACTOR_AIM_TASK or expected.character != droid or aim.target_generation == 0 or
+        (bomb_room_droid and expected.value != 1) or
         ((corridor_droid or (regrouping_droid and read(f32, actor + 0x24) <= 30)) and expected.value != 0)) return null;
     const owner = s.reference(expected);
     if (s.entities_resolve_reference(&owner) != actor or !s.live(op)) return null;
@@ -59,6 +63,11 @@ fn staleBlueShadowAimTarget(op: *const s.Lease, actor: usize, task_target: usize
     reconciled.target_slot = aim.target_slot;
     reconciled.target_generation = aim.target_generation;
     if (!@import("cadence_context.zig").aim(aim, &reconciled)) return null;
+    if (bomb_room_droid) {
+        if (s.entities_retained_actor(aim.target_slot, aim.target_generation) != task_target or !s.live(op)) return null;
+        input.* = reconciled;
+        return task_target;
+    }
     const last_target = read(usize, actor + 0xbdc);
     var target = last_target;
     if (lift) {
