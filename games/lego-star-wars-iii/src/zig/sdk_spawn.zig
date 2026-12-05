@@ -227,6 +227,62 @@ fn authoredRigActor(actor: usize, character: u16, level: c_int) bool {
     return true;
 }
 
+const legacy_zombie_character = 231;
+const legacy_zombies_a_producer = 0x19b94929;
+const creature_producer_spawn_site = 0xe2788;
+const LegacyRigOrigin = struct { session: u32, epoch: u32, serial: u32 };
+var legacy_rig_origin: ?LegacyRigOrigin = null;
+
+fn legacyZombieSerial(actor: usize, entry: *const actor_state.Local) ?u32 {
+    const key = &entry.key;
+    if (key.generation == 0 or key.spawn_tag != creature_producer_spawn_site or
+        key.spawn_source.producer != legacy_zombies_a_producer) return null;
+    // The constructor records the birth before the entity update samples its model.
+    const model = t.load(usize, actor + 8);
+    if (model == 0 or (entry.model != 0 and entry.model != model) or
+        !matchesSceneActor(actor, legacy_zombie_character, "geonosian_zombie\x00")) return null;
+    return key.spawn_source.serial;
+}
+
+fn firstLegacyZombieSerial() ?u32 {
+    if (s.working.sequence != 1) return null;
+    const count = actor_state.count();
+    if (count > actor_state.local.len or !t.readable(actor_state.pool, count * 0x1440)) return null;
+    var serials: [4]u32 = undefined;
+    var found: usize = 0;
+    for (actor_state.local[0..count], 0..) |*entry, slot| {
+        const serial = legacyZombieSerial(actor_state.address(slot), entry) orelse continue;
+        if (found == serials.len) return null;
+        serials[found] = serial;
+        found += 1;
+    }
+    if (found != serials.len) return null;
+    std.mem.sortUnstable(u32, &serials, {}, std.sort.asc(u32));
+    for (serials, 0..) |serial, index| if (serial - serials[0] != index) return null;
+    return serials[0];
+}
+
+fn legacyZombieRig(actor: usize, output: *[5]u32) ?c_int {
+    if (actor_state.pool != actor_state.nativePool()) return null;
+    const slot = actor_state.rawSlot(actor);
+    if (slot < 0 or slot >= actor_state.game_actor_count()) return null;
+    const serial = legacyZombieSerial(actor, &actor_state.local[@intCast(slot)]) orelse return null;
+
+    // The escape checkpoint can recreate ZombiesA with its producer counter
+    // already advanced. Anchor the SDK identity to the first four births.
+    if (legacy_rig_origin == null or legacy_rig_origin.?.session != s.core.session or
+        legacy_rig_origin.?.epoch != s.working.epoch)
+    {
+        legacy_rig_origin = null;
+        const first = firstLegacyZombieSerial() orelse return 0;
+        legacy_rig_origin = .{ .session = s.core.session, .epoch = s.working.epoch, .serial = first };
+    }
+    const first = legacy_rig_origin.?.serial;
+    if (serial < first) return 0;
+    output.* = .{ legacy_zombie_character, 0, legacy_zombies_a_producer, serial - first, creature_producer_spawn_site };
+    return 1;
+}
+
 pub export fn clonewars_sdk_actor_part_v1(body: usize, output: *[5]u32) callconv(.c) c_int {
     if (s.win.GetCurrentThreadId() != s.tick_thread or !t.ready()) return 0;
     const types = @import("constructor_query_types.zig");
@@ -249,6 +305,9 @@ pub export fn clonewars_sdk_actor_part_v1(body: usize, output: *[5]u32) callconv
     if (tag & 255 != 0) return 0;
     if (!t.readable(source.actor_local, 0xdc2) or t.load(usize, source.actor_local + 8) != source.api_local) return 0;
     const character = t.load(u16, source.actor_local + 0xdc0);
+    if (character == legacy_zombie_character and s.working.level == 107) {
+        if (legacyZombieRig(source.actor_local, output)) |resolved| return resolved;
+    }
     if ((character == 341 or character == 397) and
         authoredRigActor(source.actor_local, character, @import("sync_api.zig").game_current_level()))
     {
