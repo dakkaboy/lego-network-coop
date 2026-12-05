@@ -15,6 +15,7 @@ var pending: ?Request = null;
 var pending_epoch: u32 = 0;
 var notify: ?ProxyTick = null;
 var inspect: ?ProxyTick = null;
+var inspect_epoch: ?*const fn (u32, u32) callconv(.c) void = null;
 var core_resolved = false;
 var pending_collider: ?u64 = null;
 var pending_environment: ?struct { request: EnvironmentRequest, site: u32 } = null;
@@ -170,13 +171,20 @@ pub fn tick() bool {
         core_resolved = true;
         const address = s.win.coreExport("lego_core_simulation_tick_v1");
         if (address != 0) notify = @ptrFromInt(address);
-        const scene_inspect = s.win.coreExport("lego_core_scene_inspect_v1");
-        if (scene_inspect != 0) inspect = @ptrFromInt(scene_inspect);
+        const scene_inspect_epoch = s.win.coreExport("lego_core_scene_inspect_v2");
+        if (scene_inspect_epoch != 0) {
+            inspect_epoch = @ptrFromInt(scene_inspect_epoch);
+        } else {
+            const scene_inspect = s.win.coreExport("lego_core_scene_inspect_v1");
+            if (scene_inspect != 0) inspect = @ptrFromInt(scene_inspect);
+        }
     }
-    if (inspect) |callback| {
+    if (inspect_epoch != null or inspect != null) {
         var machine: s.Machine = undefined;
         machine.capture();
-        callback();
+        if (inspect_epoch) |callback| {
+            callback(s.core.session, s.working.epoch);
+        } else if (inspect) |callback| callback();
         machine.restore();
         if (!t.ready()) return false;
     }
