@@ -203,7 +203,7 @@ fn poll() void {
 }
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 139720 and @intFromPtr(&native_image) < 0x8bd740 and @intFromPtr(&native_image) + native_image.len > 0xfc16b4);
-    for ([_][2]usize{ .{ root, 0x3000 }, .{ world, 0x3000 }, .{ catalog, 0x1000 }, .{ profile, 0xc000 } }) |allocation| check(@src(), win.VirtualAlloc(allocation[0], allocation[1], 0x3000, 4) == allocation[0]);
+    for ([_][2]usize{ .{ root, 0x3000 }, .{ world, 0x3000 }, .{ catalog, 0x10000 }, .{ profile, 0xc000 } }) |allocation| check(@src(), win.VirtualAlloc(allocation[0], allocation[1], 0x3000, 4) == allocation[0]);
     defer {
         for ([_]usize{ root, world, catalog, profile }) |allocation| check(@src(), win.VirtualFree(allocation, 0, 0x8000) != 0);
     }
@@ -293,11 +293,35 @@ pub fn main() void {
     check(@src(), game.game_network_profile_ready() == 0 and game.game_network_target_level() == -1);
     mock.status = 3;
     mock.host = 0;
-    mock.current = 76;
-    mock.sync_level = 76;
-    check(@src(), game.game_native_section_queue_allowed(0xe6e618, 78) == 0 and game.game_native_section_queue_allowed(0xe6e618, 3) != 0);
-    mock.sync_level = 78;
-    check(@src(), game.game_native_section_queue_allowed(0xe6e618, 78) != 0);
+    // Stock level catalog rows for Ambush, Rookies and Blue Shadow Virus results.
+    const results = [_]struct { source: i16, flags: u32, destination: i16 }{
+        .{ .source = 9, .flags = 0x01000404, .destination = 11 },
+        .{ .source = 20, .flags = 0x01000404, .destination = 3 },
+        .{ .source = 21, .flags = 0x00000404, .destination = 3 },
+        .{ .source = 76, .flags = 0x01000404, .destination = 78 },
+    };
+    put(0xfb8410, 79);
+    for (results) |pair| {
+        const entry = catalog + @as(usize, @intCast(pair.source)) * 0x1b0;
+        win.store(i16, entry + 0x94, pair.source);
+        put(entry + 0x50, pair.flags);
+        win.store(i16, catalog + @as(usize, @intCast(pair.destination)) * 0x1b0 + 0x94, pair.destination);
+        mock.current = pair.source;
+        mock.sync_level = pair.source;
+        check(@src(), game.game_native_section_queue_allowed(0xe6e618, pair.destination) == 0);
+        check(@src(), game.game_native_section_queue_allowed(0xe6e618, 0) != 0);
+        check(@src(), game.game_native_section_queue_allowed(0xe6e618, -1) != 0);
+        check(@src(), game.game_native_section_queue_allowed(0xe6e600, pair.destination) != 0);
+        mock.host = 1;
+        check(@src(), game.game_native_section_queue_allowed(0xe6e618, pair.destination) != 0);
+        mock.host = 0;
+        mock.sync_level = pair.destination;
+        check(@src(), game.game_native_section_queue_allowed(0xe6e618, pair.destination) != 0);
+    }
+    mock.current = 2;
+    mock.sync_level = 2;
+    check(@src(), game.game_native_section_queue_allowed(0xe6e618, 3) != 0);
+    put(0xfb8410, 4);
     mock.current = 3;
     mock.sync_level = 3;
     mock.session += 1;

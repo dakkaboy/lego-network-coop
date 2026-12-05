@@ -204,10 +204,12 @@ pub export fn game_network_level_authorized(level: i32) c_int {
 }
 
 pub export fn game_native_section_queue_allowed(manager: usize, destination: i32) c_int {
-    // Results can receive local confirmation independently on each peer. Keep the guest in the
-    // current epoch until the host queues the continuation so it can drain the remaining frames.
-    return @intFromBool(manager != 0xe6e618 or destination != 78 or api.lan_status() != 3 or api.lan_is_host() != 0 or
-        api.game_current_level() != 76 or game_network_target_level() == destination);
+    if (manager != 0xe6e618 or api.lan_status() != 3 or api.lan_is_host() != 0) return 1;
+    const source = nativeDefinition(api.game_current_level());
+    const status_level_flag = 0x400;
+    if (source == 0 or read(u32, source + 0x50) & status_level_flag == 0 or game_network_level_valid(destination) == 0) return 1;
+    // Independent results-screen input must wait until the host publishes the next level.
+    return @intFromBool(game_network_target_level() == destination);
 }
 fn resetProfileClock() void {
     profile_checked = 0;
