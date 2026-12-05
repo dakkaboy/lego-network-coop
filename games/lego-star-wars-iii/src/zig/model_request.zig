@@ -176,9 +176,16 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
             const legacy_trooper_motion = frame.level == 104 and resolved == actor and
                 e.character == 170 and raw.character == 170 and e.input_mode == 1 and raw.input_mode == 1 and
                 e.context.action == 0xffff and raw.context.action == 11;
+            // These stationary host requests can reach the hidden model producer in a different local action.
+            const hidden_droid_stop = resolved == actor and e.character == raw.character and
+                e.input_mode == 1 and capture.zero(e) and
+                ((frame.level == 7 and e.character == 321 and raw.input_mode == 4 and
+                    e.context.action == 114 and raw.context.action == 0xffff) or
+                (frame.level == 37 and e.character == 338 and raw.input_mode == 1 and capture.zero(&raw) and
+                    e.context.action == 0 and raw.context.action == 1));
             // These actions take the same path through the model producer. Keep the native action intact.
             if (local.context.actor_4c_mask == 1 and
-                (legacy_trooper_motion or blueShadowDroidMotion(frame.level, e, &raw) or
+                (legacy_trooper_motion or hidden_droid_stop or blueShadowDroidMotion(frame.level, e, &raw) or
                     (frame.level == 64 and hiddenEnemyMotionAction(e.context.action) and hiddenEnemyMotionAction(raw.context.action)) or
                     (frame.level == 73 and e.character == 201 and raw.character == 201 and
                         ((vindiHiddenMotionAction(e.context.action) and vindiHiddenMotionAction(raw.context.action)) or

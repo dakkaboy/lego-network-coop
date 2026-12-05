@@ -167,7 +167,7 @@ fn source() void {
 }
 fn consumers(out: *Snapshot) void {
     if (mode == 6) return;
-    if (mode != 2 and mode != 3) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
+    if (mode != 2 and mode != 3 and mode < 75) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
     saved[7] = win.load(u32, provider + 0xb0);
     if (mode != 7) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     if (mode == 8) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
@@ -210,7 +210,7 @@ fn run() Snapshot {
     out.begin = input.model_input_begin(frame, 1);
     check(@src(), out.begin != 0);
     var b: t.Bridge = undefined;
-    if (mode == 2 or mode == 3) {
+    if (mode == 2 or mode == 3 or mode >= 75) {
         saved[17] = 0;
         saved[19] = if (mode == 3) 0x80000000 else 0;
     }
@@ -223,6 +223,8 @@ fn run() Snapshot {
             29, 32, 37, 50, 58, 60 => 71,
             31 => 74,
             73, 74 => 104,
+            75 => 7,
+            76, 77 => 37,
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
@@ -232,6 +234,7 @@ fn run() Snapshot {
             35, 37, 40, 42, 47...49, 56, 61, 64, 65, 70, 71, 72 => 333,
             46, 57 => 337,
             73, 74 => 170,
+            76, 77 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -240,8 +243,8 @@ fn run() Snapshot {
             44, 58, 60 => 1,
             25, 52, 68 => 92,
             53, 59 => 11,
-            55, 63 => 0,
-            29 => 114,
+            55, 63, 76, 77 => 0,
+            29, 75 => 114,
             32 => 13,
             40, 64, 65, 71, 72 => 102,
             47 => 47,
@@ -271,7 +274,14 @@ fn run() Snapshot {
         saved[7] = provider;
         saved[17] = 0x3e800000;
         saved[19] = 0x3f000000;
+        if (mode >= 76) {
+            frame.model_inputs[0].generation = 21;
+            saved[17] = 0;
+            saved[19] = 0;
+        }
         put(provider + 0xb0, if (mode >= 47) @as(u32, 1) else 2);
+        if (mode == 75) put(provider + 0xb0, 4);
+        if (mode >= 75) put(0xe63e14, 0x3f800000);
         if (mode == 55 or mode == 61 or mode == 62 or mode == 70) put(provider + 0xb0, 3);
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
@@ -285,15 +295,16 @@ fn run() Snapshot {
         if (mode == 15) put(0xfb4b6c, 44);
         if (mode == 16) frame.model_input_count = 0;
         if (mode >= 18) win.store(u16, actor + 0x2f4, switch (mode) {
-            18, 27, 54, 63 => 1,
+            18, 27, 54, 63, 76 => 1,
             19, 20, 33, 39, 46, 64, 66 => 10,
             65 => 47,
-            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62 => 0xffff,
+            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
             43, 67, 73 => 11,
             74 => 12,
+            77 => 2,
             44 => 114,
             45, 59, 68 => 20,
             51, 56, 69 => 92,
@@ -630,6 +641,19 @@ pub fn main() void {
     mode = 74;
     const unexpected_legacy_action = run();
     check(@src(), unexpected_legacy_action.fault == 20 and unexpected_legacy_action.failure[7] == 9);
+    mode = 75;
+    const ambush_droid = run();
+    check(@src(), ambush_droid.finish != 0 and ambush_droid.fault == 0);
+    check(@src(), ambush_droid.mode == 1 and ambush_droid.x == 0 and ambush_droid.z == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 0xffff and win.load(u32, provider + 0xb0) == 4);
+    mode = 76;
+    const lair_droid = run();
+    check(@src(), lair_droid.finish != 0 and lair_droid.fault == 0 and generation == 19);
+    check(@src(), lair_droid.mode == 1 and win.load(u16, actor + 0x2f4) == 1);
+    check(@src(), win.load(u8, model_object + 0x42) == 1 and win.load(u32, 0xe63e14) == 0x3f800000);
+    mode = 77;
+    const unexpected_lair_action = run();
+    check(@src(), unexpected_lair_action.fault == 20 and unexpected_lair_action.failure[7] == 9);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
