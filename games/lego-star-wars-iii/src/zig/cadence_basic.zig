@@ -134,14 +134,17 @@ pub export fn cadence_apply_attack_support(actor: usize, support: *c_int) c_int 
                 }
             }
         }
-        if (frame.level == 71 and cursor >= 4) {
+        const rookies = frame.level == 16;
+        if ((rookies or frame.level == 71) and cursor >= 4) {
             const last = &frame.fire_task_gates[cursor - 1];
-            if (last.character == 156) declined: {
+            if (last.character == @as(i32, if (rookies) 160 else 156)) declined: {
                 const clock = s.read(u32, 0xfb4b6c);
                 if (cursor < frame.fire_task_gate_count) {
                     const next = &frame.fire_task_gates[cursor];
-                    if (next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.character != 181 or next.slot == last.slot or
-                        next.payload.character_motion.clock != clock or !gate.followedByManagerChecks(frame, cursor, next, clock, 1)) break :declined;
+                    if (next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.character != @as(i32, if (rookies) 163 else 181) or next.slot == last.slot or
+                        next.payload.character_motion.clock != clock or !gate.followedByManagerChecks(frame, cursor, next, clock, @intFromBool(!rookies))) break :declined;
+                } else if (rookies) {
+                    break :declined;
                 }
                 for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }, cursor - 4..cursor) |stage, result, index| {
                     const entry = &frame.fire_task_gates[index];

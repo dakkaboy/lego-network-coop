@@ -2031,29 +2031,33 @@ fn blueShadowPadmeSupport() void {
         if (followed_by_jar_jar) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
-    frame.level = 71;
-    win.store(i16, actor + 0xdc0, 156);
-    win.store(i16, other + 0xdc0, 181);
-    for ([_]bool{ false, true }) |followed_by_obi_wan| {
-        for ([_]bool{ false, true }) |host_support| {
-            for ([_]u32{ 1, 0 }) |host| {
-                client = host == 0;
-                token.release += 1;
-                check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, @intCast(host)) != 0);
-                for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }) |stage, result| {
-                    _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, result, @ptrCast(&admission), &debug);
-                }
-                if (host_support or client) {
-                    var rex_support: c_int = 0;
-                    check(@src(), cb.cadence_apply_attack_support(actor, &rex_support) == @intFromBool(!host_support) and rex_support == 0);
-                }
-                if (followed_by_obi_wan) {
-                    _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-                    for ([_]u16{ 4, 5 }) |stage| {
-                        _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 1, @ptrCast(&admission), &debug);
+    for ([_]c_int{ 71, 16 }) |level| {
+        const rookies = level == 16;
+        frame.level = level;
+        win.store(i16, actor + 0xdc0, if (rookies) 160 else 156);
+        win.store(i16, other + 0xdc0, if (rookies) 163 else 181);
+        for ([_]bool{ false, true }) |followed_by_companion| {
+            if (rookies and !followed_by_companion) continue;
+            for ([_]bool{ false, true }) |host_support| {
+                for ([_]u32{ 1, 0 }) |host| {
+                    client = host == 0;
+                    token.release += 1;
+                    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, @intCast(host)) != 0);
+                    for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }) |stage, result| {
+                        _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, result, @ptrCast(&admission), &debug);
                     }
+                    if (host_support or client) {
+                        var attack: c_int = 0;
+                        check(@src(), cb.cadence_apply_attack_support(actor, &attack) == @intFromBool(!host_support) and attack == 0);
+                    }
+                    if (followed_by_companion) {
+                        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+                        for ([_]u16{ 4, 5 }) |stage| {
+                            _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, @intFromBool(!rookies), @ptrCast(&admission), &debug);
+                        }
+                    }
+                    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
                 }
-                check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
             }
         }
     }
