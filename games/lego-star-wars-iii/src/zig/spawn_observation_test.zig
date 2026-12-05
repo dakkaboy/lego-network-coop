@@ -134,6 +134,10 @@ fn nativeGroup(object: usize, _: u32) callconv(.{ .x86_thiscall = .{} }) u8 {
     _ = birthAt(0x4cb8c1, 3);
     return 1;
 }
+fn nativeEel(manager: usize) callconv(.{ .x86_thiscall = .{} }) void {
+    check(@src(), manager == producer);
+    _ = birthAt(0x4dcc66, 0xffffffff);
+}
 fn setup() void {
     births = 0;
     noted = 0;
@@ -246,6 +250,8 @@ pub fn main() void {
     bytes(0x445671, &.{ 0xe8, 0x9a, 0x58, 0xfd, 0xff });
     jump(0x4e6330, @intFromPtr(&nativePair));
     jump(0x41af10, @intFromPtr(&nativeGun));
+    bytes(0x4dcc00, &.{ 0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0, 0x89, 0xec, 0x5d });
+    jump(0x4dcc09, @intFromPtr(&nativeEel));
     check(@src(), obs.spawn_observer_install() != 0);
     for (addresses, kinds) |address, kind| hooks[kind] = address +% 5 +% win.load(u32, address + 1);
     hooks[3] = 0x4e65bc +% win.load(u32, 0x4e65b8);
@@ -286,4 +292,19 @@ pub fn main() void {
     _ = birthAt(0x600123, 3);
     const last = obs.clonewars_spawn_observer[(obs.clonewars_spawn_observer_count - 1) % 256];
     check(@src(), last.parent == 0 and last.producer_event == 0 and last.producer_transaction == 0);
+    const Eel = *const fn (usize) callconv(.{ .x86_thiscall = .{} }) void;
+    for ([_]u32{ 3, 5, 6, 3 }, [_]u32{ 23, 23, 23, 24 }) |hole, generation| {
+        setup();
+        put(producer, 0xae5ea4);
+        put(producer + 8, 0x18f5f2e4);
+        put(producer + 0x180, hole);
+        put(entry, 0x18f5f2e4);
+        put(entry + 4, generation);
+        @as(Eel, @ptrFromInt(0x4dcc00))(producer);
+        check(@src(), births == 1 and seen[0].site == 0xdcc66);
+        const valid_owner = hole < 6 and generation == 23;
+        check(@src(), seen[0].source.producer == (if (valid_owner) @as(u32, 0x18f5f2e4) else 0));
+        check(@src(), seen[0].source.serial == (if (valid_owner) hole else 0));
+        check(@src(), context.site == 77 and context.source.producer == 79 and context.source.serial == 83);
+    }
 }

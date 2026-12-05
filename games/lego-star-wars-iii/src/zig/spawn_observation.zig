@@ -25,8 +25,8 @@ threadlocal var flow_active: i32 = 0;
 var order_area: u32 = 0;
 var order_epoch: u32 = 0;
 var order_serial_base: u32 = 0;
-const Kind = enum { birth, produce, child, pair, gun, mount, crew, order_constructor, order_spawn, group };
-var originals: [10]usize = @splat(0);
+const Kind = enum { birth, produce, child, pair, gun, mount, crew, order_constructor, order_spawn, group, eel };
+var originals: [11]usize = @splat(0);
 extern fn entities_spawn_source(usize, *u32) Source;
 extern fn entities_set_spawn_context(Identity) Identity;
 extern fn entities_note_spawn_source(usize, u32, Source) void;
@@ -65,7 +65,7 @@ fn spawnIdentity(caller: u32, party: u32) Identity {
     if (caller == 0x4df59a or caller == 0x47e3df) {
         identity.source = entities_spawn_source(current.rider, &identity.site);
         identity.site |= if (caller == 0x4df59a) @as(u32, 0x80000000) else 0x40000000;
-    } else if (caller == 0x5501f4 or caller == 0x550729) identity.source = current.order else if (caller == 0x4e63bd or caller == 0x4e644f) identity.source = current.pair else if (caller == 0x4e2788 or caller == 0x4e2a80 or caller == 0x4e2aed or caller == 0x4e2b57) identity.source = current.child else if (party < 8) identity.source = .{ .producer = 1, .serial = party };
+    } else if (caller == 0x5501f4 or caller == 0x550729) identity.source = current.order else if (caller == 0x4e63bd or caller == 0x4e644f) identity.source = current.pair else if (caller == 0x4e2788 or caller == 0x4e2a80 or caller == 0x4e2aed or caller == 0x4e2b57 or caller == 0x4dcc66) identity.source = current.child else if (party < 8) identity.source = .{ .producer = 1, .serial = party };
     return identity;
 }
 const counters = [_]u32{ 0x360, 0x374, 0x348, 0x350 };
@@ -160,6 +160,10 @@ fn invoke(address: usize) callconv(.c) usize {
             break :blk 0;
         },
         .group => @as(*const fn (usize, u32) callconv(.{ .x86_thiscall = .{} }) u8, @ptrFromInt(originals[9]))(a[0], a[1]),
+        .eel => blk: {
+            @as(*const fn (usize) callconv(.{ .x86_thiscall = .{} }) void, @ptrFromInt(originals[10]))(a[0]);
+            break :blk 0;
+        },
     };
     s.machine.capture();
     if (s.kind == .birth and s.result != 0 and s.caller == 0x4cb8c1) current.group = s.result;
@@ -270,6 +274,16 @@ fn run(s: *Scope) u32 {
             current.group = 0;
             s.restore_mask = 64;
         },
+        .eel => {
+            current.child = std.mem.zeroes(Source);
+            const manager = a[0];
+            // The authored RishiEel module creates a new actor when the boss moves to a hole.
+            if (obs.word(manager) == 0xae5ea4 and obs.word(manager +% 0x180) < 6) {
+                const owner = registered(manager);
+                if (owner != 0) current.child = .{ .producer = owner, .serial = obs.word(manager +% 0x180) };
+            }
+            s.restore_mask = 8;
+        },
     }
     _ = constructor_lexical_seh(@intFromPtr(s), invoke, abort);
     s.machine.restore();
@@ -354,6 +368,12 @@ fn groupHook(group: usize, _: usize, party: u32) callconv(.{ .x86_fastcall = .{}
     make(&s, .group, &.{ @truncate(group), party }, @returnAddress());
     return @truncate(run(&s));
 }
+fn eelHook(manager: usize) callconv(.{ .x86_thiscall = .{} }) void {
+    var s: Scope = undefined;
+    s.machine.capture();
+    make(&s, .eel, &.{@truncate(manager)}, @returnAddress());
+    _ = run(&s);
+}
 pub export fn spawn_observer_flow(value: c_int) void {
     flow_active = value;
 }
@@ -367,11 +387,11 @@ fn installCall(site: usize, expected: []const u8, hook: usize) bool {
     return win.VirtualProtect(site, 5, old, &ignored) != 0 and flushed;
 }
 fn producerInstall() bool {
-    const addresses = [_]usize{ 0x4fd8f0, 0x4e2730, 0x4cb710, 0x4df470, 0x47e1a0, 0x556d60, 0x550df0 };
+    const addresses = [_]usize{ 0x4fd8f0, 0x4e2730, 0x4cb710, 0x4df470, 0x47e1a0, 0x556d60, 0x550df0, 0x4dcc00 };
     const high = "\x55\x8b\xec\x83\xe4\xf0";
-    const prefixes = [_][]const u8{ high, "\x83\xec\x60\xa1\xbc\xd2\xe8\x00", high, "\x56\x8b\x35\x20\x4a\xfb\x00", "\x6a\xff\x68\x5c\xd8\xa9\x00", high, high };
-    const hooks = [_]usize{ @intFromPtr(&produceHook), @intFromPtr(&childHook), @intFromPtr(&groupHook), @intFromPtr(&mountHook), @intFromPtr(&crewHook), @intFromPtr(&constructorHook), @intFromPtr(&orderHook) };
-    const kinds = [_]Kind{ .produce, .child, .group, .mount, .crew, .order_constructor, .order_spawn };
+    const prefixes = [_][]const u8{ high, "\x83\xec\x60\xa1\xbc\xd2\xe8\x00", high, "\x56\x8b\x35\x20\x4a\xfb\x00", "\x6a\xff\x68\x5c\xd8\xa9\x00", high, high, high };
+    const hooks = [_]usize{ @intFromPtr(&produceHook), @intFromPtr(&childHook), @intFromPtr(&groupHook), @intFromPtr(&mountHook), @intFromPtr(&crewHook), @intFromPtr(&constructorHook), @intFromPtr(&orderHook), @intFromPtr(&eelHook) };
+    const kinds = [_]Kind{ .produce, .child, .group, .mount, .crew, .order_constructor, .order_spawn, .eel };
     const pair = "\xe8\x74\xfd\xff\xff";
     const gun = "\xe8\x9a\x58\xfd\xff";
     if (!win.accessible(0x4e65b7, 5, false) or !win.accessible(0x445671, 5, false) or !std.mem.eql(u8, @as([*]const u8, @ptrFromInt(0x4e65b7))[0..5], pair) or !std.mem.eql(u8, @as([*]const u8, @ptrFromInt(0x445671))[0..5], gun)) return false;
