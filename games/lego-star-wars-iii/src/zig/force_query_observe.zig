@@ -1,17 +1,63 @@
+const std = @import("std");
 const s = @import("cadence_state.zig");
+const p = @import("protocol.zig");
 
 pub extern fn force_query_observe_thunk() void;
 export var force_query_original: usize = 0x7f80e0;
 pub export var clonewars_force_query_history: [257]u32 = @splat(0);
 pub export var clonewars_blue_shadow_force_queries: [321]u32 = @splat(0);
+const Scan = struct {
+    lease: s.Lease,
+    start: u32,
+    query: p.SyncForceQueryState,
+};
+threadlocal var geonosis_scan: ?Scan = null;
 
-export fn force_query_observe(caster: usize, mode: u32, caller: usize) void {
+pub export fn finish_geonosis_force_scan(result: usize) void {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    const scan = geonosis_scan orelse return;
+    geonosis_scan = null;
+    if (result != 0 or !s.live(&scan.lease) or s.journal.failed != 0 or s.read(u32, 0xfb4b6c) != scan.query.clock) return;
+    const frame = s.journal.frame.?;
+    if (scan.start >= frame.fire_task_gate_count) return;
+    // The target search returned null, and every record belongs to its visibility-only scan.
+    const records = frame.fire_task_gates[scan.start..frame.fire_task_gate_count];
+    for (records) |*entry| {
+        if (entry.kind != p.SYNC_ACTOR_FORCE_VISIBILITY) return;
+        const query = &entry.payload.force;
+        if (query.caster_slot != scan.query.caster_slot or query.caster_generation != scan.query.caster_generation or
+            query.mode != scan.query.mode or query.clock != scan.query.clock) return;
+    }
+    @memset(records, std.mem.zeroes(p.SyncFireTaskGate));
+    frame.fire_task_gate_count = scan.start;
+}
+
+pub export fn force_query_observe(caster: usize, mode: u32, caller: usize) c_int {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
     var lease: s.Lease = undefined;
-    if (!s.ready(&lease) or !s.valid(caster, 0x1440)) return;
+    // A nested native search invalidates the outer span.
+    const nested = geonosis_scan != null;
+    geonosis_scan = null;
+    if (!s.ready(&lease) or !s.valid(caster, 0x1440)) return 0;
     const frame = s.journal.frame.?;
     const character = s.read(u16, caster + 0xdc0);
+    if (!nested and s.journal.host != 0 and frame.level == 79 and (mode == 1 or mode == 2) and
+        ((character == 209 and s.read(usize, 0xfb4940) == caster) or (character == 197 and s.read(usize, 0xfb4944) == caster)))
+    {
+        var query: p.SyncForceQueryState = .{
+            .caster_slot = 0,
+            .caster_generation = 0,
+            .mode = mode,
+            .clock = s.read(u32, 0xfb4b6c),
+            .reserved = @splat(0),
+        };
+        if (s.entities_observed_identity(caster, &query.caster_slot, &query.caster_generation) != 0 and s.live(&lease)) {
+            geonosis_scan = .{ .lease = lease, .start = frame.fire_task_gate_count, .query = query };
+            return 1;
+        }
+    }
     if ((frame.level == 73 and character == 184) or
         (frame.level == 71 and character == 181 and s.read(f32, caster + 0x28) > 5.5))
     {
@@ -20,17 +66,18 @@ export fn force_query_observe(caster: usize, mode: u32, caller: usize) void {
         const history = &clonewars_blue_shadow_force_queries;
         const count = history[0];
         history[1 + count % 32 * 10 ..][0..10].* = .{
-            frame.epoch, frame.sequence, s.read(u32, 0xfb4b6c), @truncate(caster),
-            mode, @truncate(caller), s.fire_task_cursor, flags,
+            frame.epoch,                                      frame.sequence,              s.read(u32, 0xfb4b6c), @truncate(caster),
+            mode,                                             @truncate(caller),           s.fire_task_cursor,    flags,
             @intFromBool(s.read(usize, caster + 0x758) != 0), s.read(u16, caster + 0x2f4),
         };
         history[0] = count +% 1;
     }
-    if (frame.level != 64) return;
+    if (frame.level != 64) return 0;
     const count = clonewars_force_query_history[0];
     const record = clonewars_force_query_history[1 + count % 32 * 8 ..][0..8];
     record.* = .{ frame.epoch, frame.sequence, s.read(u32, 0xfb4b6c), @truncate(caster), s.read(u16, caster + 0xdc0), mode, @truncate(caller), s.fire_task_cursor };
     clonewars_force_query_history[0] = count +% 1;
+    return 0;
 }
 
 comptime {
@@ -57,8 +104,36 @@ comptime {
         \\    addl $16,%esp
         \\    fxrstor (%esp)
         \\    movl 512(%esp),%esp
+        \\    testl %eax,%eax
+        \\    jnz 1f
         \\    popal
         \\    popfl
         \\    jmp *_force_query_original
+        \\1:
+        \\    popal
+        \\    popfl
+        \\    pushl 8(%esp)
+        \\    pushl 8(%esp)
+        \\    call *_force_query_original
+        \\    pushfl
+        \\    pushal
+        \\    movl %esp,%edx
+        \\    subl $544,%esp
+        \\    andl $-16,%esp
+        \\    movl %edx,512(%esp)
+        \\    fxsave (%esp)
+        \\    fninit
+        \\    movl $0x1f80,516(%esp)
+        \\    ldmxcsr 516(%esp)
+        \\    cld
+        \\    subl $12,%esp
+        \\    pushl 28(%edx)
+        \\    call _finish_geonosis_force_scan
+        \\    addl $16,%esp
+        \\    fxrstor (%esp)
+        \\    movl 512(%esp),%esp
+        \\    popal
+        \\    popfl
+        \\    ret $8
     );
 }

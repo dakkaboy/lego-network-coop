@@ -102,15 +102,45 @@ pub export fn native_pack_hit_seed(member: usize, at: u32) void {
         return;
     };
 }
-pub export fn native_pack_hit_seed_bridge(member: usize, at: u32, native_stack: usize) void {
+export const pack_reaction_declined: usize = 0x45f570;
+fn extraGeonosisReaction(member: usize, stack: usize) bool {
+    if (!s.ready() or s.host or s.frame.?.level != 79 or !s.readable(stack, 12)) return false;
+    if (!std.meta.eql(load([3]u32, stack), [3]u32{ v.PACK_HIT_REACTION + 5, 0, 1 })) return false;
+    const head = s.firstExpected() orelse return false;
+    const clock = s.clock();
+    if (head.site != v.PACK_POSE_QUERY or head.clock != clock) return false;
+    const id = identity.resolve(member, false) orelse return false;
+    if (id.index >> 16 < 65535 - 255) return false;
+    const key = id.key();
+    const frame = s.frame.?;
+    const remaining = frame.tick_gates[s.cursor..frame.tick_gate_count];
+    var unchanged_mode = false;
+    for (remaining, 0..) |entry, i| {
+        if (entry.clock != clock) break;
+        if (entry.value == key and (entry.site == v.PACK_HIT_REACTION or entry.site == v.PACK_HIT_AVOIDANCE or
+            entry.site == v.PACK_HIT_DEBRIS or entry.site == v.PACK_HIT_SHOCK or entry.site == v.PACK_HIT_HEADING)) return false;
+        if (entry.site != v.PACK_POSE_QUERY or entry.value != key or remaining.len - i < 10) continue;
+        const cell = remaining[i + 5];
+        if (cell.site != v.PACK_CELL_MEMBER or cell.clock != clock or cell.value != key) return false;
+        const mode = remaining[i + 7 ..][0..3];
+        unchanged_mode = mode[0].site == v.PACK_MODE_MEMBER and mode[0].clock == clock and mode[0].value == id.index and
+            mode[1].site == v.PACK_MODE_WITNESS and mode[1].clock == clock and mode[1].value == id.witness and
+            mode[2].site == v.PACK_MODE_VALUE and mode[2].clock == clock and mode[2].value & 255 == s.valid.pack_knockdown_mode and s.valid.gateValid(mode[2]);
+    }
+    return unchanged_mode and s.ready();
+}
+
+pub export fn native_pack_hit_seed_bridge(member: usize, at: u32, native_stack: usize) c_int {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
+    if (at == v.PACK_HIT_REACTION and extraGeonosisReaction(member, native_stack)) return 1;
     if (s.ready() and at == v.PACK_HIT_DEBRIS and s.readable(native_stack, 36) and load(u32, native_stack) == at + 5) {
         s.clonewars_native_pack_hit_caller = .{ s.frame.?.epoch, s.frame.?.sequence, s.clock(), @truncate(member), load(u32, native_stack), load(u32, native_stack + 28), load(u32, native_stack + 32), @truncate(native_stack) };
         seedWithStack(member, at, at + 5, false, false, &s.clonewars_native_pack_hit_correction, native_stack);
-        return;
+        return 0;
     }
     native_pack_hit_seed(member, at);
+    return 0;
 }
 pub export var clonewars_pack_rearm_completion_corrections: u32 = 0;
 pub export fn native_pack_rearm_completion(member: usize, completed: u32) u32 {

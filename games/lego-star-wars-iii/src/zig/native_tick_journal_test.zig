@@ -681,6 +681,39 @@ fn goals(scene: PackScene) void {
     check(@src(), equal(&unchanged, goal, goal.len));
     copy(scene.first, &original, original.len);
 }
+fn geonosisUnrecordedReaction(scene: PackScene) void {
+    const level = frame.level;
+    defer frame.level = level;
+    frame.level = 79;
+    const native_args = [_]u32{ sites.PACK_HIT_REACTION + 5, 0, 1 };
+    var entry: u8 = 0;
+    scene.first[0x60] = state.valid.pack_knockdown_mode;
+    for ([_]bool{ false, true }) |recorded_hit| {
+        next(true);
+        pose.native_pack_pose_query(addr(scene.second));
+        if (recorded_hit) pack.native_pack_hit_seed(addr(scene.first), sites.PACK_HIT_REACTION);
+        pose.native_pack_pose_query(addr(scene.first));
+        _ = pack.native_pack_cell_admission(addr(scene.first), 0);
+        pack.native_pack_mode(addr(scene.first), addr(&entry));
+        check(@src(), finish());
+
+        begin(false);
+        const fault_before = f.faults;
+        const seed = word(0xea178c, 0);
+        const skipped = pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_REACTION, @intFromPtr(&native_args));
+        if (recorded_hit) {
+            check(@src(), skipped == 0 and !finish() and f.faults == fault_before + 1);
+        } else {
+            check(@src(), skipped == 1 and state.cursor == 0 and word(0xea178c, 0) == seed);
+            pose.native_pack_pose_query(addr(scene.second));
+            pose.native_pack_pose_query(addr(scene.first));
+            _ = pack.native_pack_cell_admission(addr(scene.first), 0);
+            pack.native_pack_mode(addr(scene.first), addr(&entry));
+            check(@src(), finish() and f.faults == fault_before);
+        }
+    }
+}
+
 fn globalPacks(scene: PackScene) void {
     const constructor = @as([*]u8, @ptrFromInt(0x47699b))[0..3];
     const code = [_]u8{ 0x83, 0xfe, 3 };
@@ -757,6 +790,7 @@ fn globalPacks(scene: PackScene) void {
     const wrong = f.faults;
     pose.native_pack_pose(addr(scene.second), sites.PACK_POSE_QUERY);
     check(@src(), !finish() and f.faults == wrong + 1);
+    geonosisUnrecordedReaction(scene);
     scene.first[0x60] = 9;
     var entered: u8 = 0;
     put(scene.first, 0x88, 0x3f800000);
@@ -1046,12 +1080,12 @@ fn packs() void {
     const member_before = win.load([0xa0]u8, addr(scene.first));
     next(true);
     win.SetLastError(765);
-    pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_DEBRIS, addr(native_stack));
+    _ = pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_DEBRIS, addr(native_stack));
     check(@src(), win.GetLastError() == 765 and finish() and stream(0, 2));
     check(@src(), state.clonewars_native_pack_hit_caller[3] == addr(scene.first) and state.clonewars_native_pack_hit_caller[5] == 0x408700 and state.clonewars_native_pack_hit_caller[6] == 0x12345678);
     check(@src(), std.mem.eql(u8, &stack_before, native_stack) and std.mem.eql(u8, &member_before, scene.first));
     const captured_caller = state.clonewars_native_pack_hit_caller;
-    pack.native_pack_hit_seed_bridge(1, sites.PACK_HIT_DEBRIS, 1);
+    _ = pack.native_pack_hit_seed_bridge(1, sites.PACK_HIT_DEBRIS, 1);
     check(@src(), std.mem.eql(u32, &captured_caller, &state.clonewars_native_pack_hit_caller));
     const observation = @import("pack_hit_query_observer.zig");
     const event_stack = buffer(0x860);
@@ -1080,7 +1114,7 @@ fn packs() void {
     win.SetLastError(765);
     const identity = @import("tick_pack_identity.zig");
     const resolves_before = identity.clonewars_pack_memory_debug[0];
-    pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_DEBRIS, addr(event_stack));
+    _ = pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_DEBRIS, addr(event_stack));
     check(@src(), identity.clonewars_pack_memory_debug[0] == resolves_before + 1);
     check(@src(), win.GetLastError() == 765 and finish() and stream(0, 2));
     check(@src(), observation.clonewars_pack_hit_queries_cursor == 1);
@@ -1089,7 +1123,7 @@ fn packs() void {
     check(@src(), observed[9] == 2 and observed[10] == 0 and observed[14] == 2 and observed[15] == state.clonewars_native_pack_seed_context[7]);
     check(@src(), observed[40] == addr(scene.first) and observed[52] == addr(scene.second) and observed[51] >> 8 == 1 and observed[63] >> 8 == 2);
     begin(false);
-    pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_DEBRIS, addr(event_stack));
+    _ = pack.native_pack_hit_seed_bridge(addr(scene.first), sites.PACK_HIT_DEBRIS, addr(event_stack));
     check(@src(), finish() and observation.clonewars_pack_hit_queries_cursor == 2 and observation.clonewars_pack_hit_queries[1][33] == observed[15]);
     check(@src(), std.mem.eql(u8, &observation_stack, event_stack) and std.mem.eql(u8, &observation_owner, event_owner) and std.mem.eql(u8, &observation_query, event_query));
     check(@src(), std.mem.eql(u8, &member_before, scene.first));
@@ -1097,7 +1131,7 @@ fn packs() void {
     put(event_stack, 36, 1);
     put(0xea178c, 0, 0xabcd1234);
     const rejected_at = f.faults;
-    pack.native_pack_hit_seed_bridge(addr(scene.second), sites.PACK_HIT_DEBRIS, addr(event_stack));
+    _ = pack.native_pack_hit_seed_bridge(addr(scene.second), sites.PACK_HIT_DEBRIS, addr(event_stack));
     check(@src(), !finish() and f.faults == rejected_at + 1 and state.cursor == 0);
     check(@src(), word(0xea178c, 0) == 0xabcd1234 and observation.clonewars_pack_hit_queries_cursor == 3);
     const rejected = observation.clonewars_pack_hit_queries[2];

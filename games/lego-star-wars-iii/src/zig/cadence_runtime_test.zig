@@ -1239,6 +1239,56 @@ fn geonosisVehicleDeath() void {
     check(@src(), decide(actor, model, 0x20) == 0x40000020 and fault == 0);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 }
+fn geonosisEmptyForceScan() void {
+    const scan = @import("force_query_observe.zig");
+    mode = 58;
+    setup();
+    frame.level = 79;
+    put(0xfb4940, actor);
+    put(0xfb4944, other);
+    defer {
+        put(0xfb4940, 0);
+        put(0xfb4944, 0);
+    }
+    put(0xfb4b6c, 1202);
+    win.store(i16, actor + 0xdc0, 209);
+    win.store(i16, other + 0xdc0, 197);
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch + 10;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    var debug: [4]u32 = @splat(0);
+
+    for (0..3) |variant| {
+        client = false;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+        _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
+        for ([_]usize{ actor, other }, [_]usize{ other, actor }) |caster, target| {
+            for ([_]u32{ 1, 2 }) |query_mode| {
+                check(@src(), scan.force_query_observe(caster, query_mode, 0) == 1);
+                check(@src(), cf.cadence_force_target_visibility(target, caster, query_mode, 1) == 1);
+                if (variant == 2) _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
+                scan.finish_geonosis_force_scan(if (variant == 1) target else 0);
+            }
+        }
+        check(@src(), frame.fire_task_gate_count == 1 + variant * 4 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+        if (variant != 0) continue;
+
+        client = true;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 0, null, &debug);
+        check(@src(), cf.cadence_force_target_visibility(other, actor, 1, 1) == 0 and s.fire_task_cursor == 1);
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+    }
+}
+
 fn hiddenEnemyForceEligibility() void {
     const eligible = @import("force_request.zig").eligible;
     const tubeContact = @import("tube_contact.zig").contact;
@@ -3045,6 +3095,7 @@ pub fn main() void {
     geonosisOwnerlessImpact(400, 10, 0);
     geonosisOwnerlessImpact(326, 2, 0x1fbf);
     hiddenEnemyForceEligibility();
+    geonosisEmptyForceScan();
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);

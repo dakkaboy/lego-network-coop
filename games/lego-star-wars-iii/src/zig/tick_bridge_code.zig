@@ -317,9 +317,15 @@ pub fn code(comptime name: []const u8) []const u8 {
     \\    addl $16,%esp
     \\    fxrstor (%esp)
     \\    movl 512(%esp),%esp
+    \\    testl %eax,%eax
+    \\    jnz 1f
     \\    popal
     \\    popfl
     \\    jmp *_pack_move_random_integer
+    \\1:  popal
+    \\    popfl
+    \\    addl $12,%esp
+    \\    jmp *_pack_reaction_declined
     ;
     if (std.mem.eql(u8, name, "native_pack_hit_float_input")) return
     \\.text
