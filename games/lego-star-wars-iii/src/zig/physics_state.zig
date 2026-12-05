@@ -125,7 +125,7 @@ pub export fn physics_input_begin(next: ?*p.SyncFrame, authority: c_int) c_int {
 }
 pub export fn physics_input_finish() c_int {
     if (!live()) return 0;
-    if (!failed and !host and cursor != frame.?.physics_choice_count) _ = fail(4, null, null);
+    if (!failed and !host and cursor != frame.?.physics_choice_count) _ = fail(4, null, expectedEntry());
     const ok = !failed;
     active = false;
     return @intFromBool(ok);
