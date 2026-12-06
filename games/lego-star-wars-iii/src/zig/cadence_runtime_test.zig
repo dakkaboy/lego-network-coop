@@ -1251,18 +1251,23 @@ fn emptyNativeForceScan(level: i32) void {
         put(0xfb4944, 0);
         put(0xfb4c94, 0);
     }
-    put(0xfb4b6c, 1202);
+    put(0xfb4b6c, if (level == 35) 2458 else 1202);
     if (level == 34) {
         put(0xfb4c94, 1);
         win.store(f32, actor + 0x24, -0.149781);
         win.store(f32, actor + 0x2c, 3.150453);
     }
+    if (level == 35) {
+        put(0xfb4c94, 1);
+        win.store(f32, actor + 0x24, -2.0305192);
+        win.store(f32, actor + 0x2c, 6.8412824);
+    }
     win.store(i16, actor + 0xdc0, switch (level) {
         3 => 197,
-        34 => 184,
+        34, 35 => 184,
         else => 209,
     });
-    win.store(i16, other + 0xdc0, 197);
+    win.store(i16, other + 0xdc0, if (level == 35) 167 else 197);
     var token = std.mem.zeroes(Token);
     token.owner = actor;
     token.owner_nonce = 1;
@@ -3112,6 +3117,7 @@ pub fn main() void {
     emptyNativeForceScan(79);
     emptyNativeForceScan(3);
     emptyNativeForceScan(34);
+    emptyNativeForceScan(35);
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);

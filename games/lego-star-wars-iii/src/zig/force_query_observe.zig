@@ -47,10 +47,11 @@ pub export fn force_query_observe(caster: usize, mode: u32, caller: usize) c_int
     const player_two = s.read(usize, 0xfb4944);
     const geonosis_player = frame.level == 79 and ((character == 209 and player_one == caster) or (character == 197 and player_two == caster));
     const resolute_player = frame.level == 3 and character == 197 and player_one == caster;
-    const lair_door = frame.level == 34 and (player_one == caster or player_two == caster) and
-        s.read(u32, 0xfb4c94) != 0 and @abs(s.read(f32, caster + 0x24)) < 1.5 and
-        s.read(f32, caster + 0x2c) > 2.8 and s.read(f32, caster + 0x2c) < 3.95;
-    if (!nested and s.journal.host != 0 and (geonosis_player or resolute_player or lair_door) and (mode == 1 or mode == 2)) {
+    const lair_free_play = (frame.level == 34 or frame.level == 35) and (player_one == caster or player_two == caster) and
+        s.read(u32, 0xfb4c94) != 0;
+    const lair_scan = lair_free_play and (frame.level == 35 or
+        (@abs(s.read(f32, caster + 0x24)) < 1.5 and s.read(f32, caster + 0x2c) > 2.8 and s.read(f32, caster + 0x2c) < 3.95));
+    if (!nested and s.journal.host != 0 and (geonosis_player or resolute_player or lair_scan) and (mode == 1 or mode == 2)) {
         var query: p.SyncForceQueryState = .{
             .caster_slot = 0,
             .caster_generation = 0,
