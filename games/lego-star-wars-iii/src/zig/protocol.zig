@@ -486,6 +486,14 @@ pub const SyncRiderFireState = extern struct { clock: u32, behavior_class: u32, 
 pub const SyncBarcSuspensionState = extern struct { clock: u32, body_flags: u32, cache_index: u32 };
 pub const SyncBarcAlignmentState = extern struct { clock: u32, body_flags: u32, basis: [9]f32 };
 pub const SyncArenaRunRandomState = extern struct { clock: u32, behavior_class: u32, run_state: u32 };
+pub const SyncLairBoxAim = extern struct {
+    clock: u32,
+    target_slot: u32,
+    target_generation: u32,
+    kind: u32,
+    position: [3]f32,
+    aim: [4]f32,
+};
 const FireTaskPayload = extern union {
     storage: [68]u8,
     state: SyncFireTaskState,
@@ -497,6 +505,7 @@ const FireTaskPayload = extern union {
     melee_contact: SyncMeleeContact,
     saber_target: SyncSaberQueue,
     projectile_branch: [2]u32,
+    lair_box_aim: SyncLairBoxAim,
     force_geometry: SyncForceGeometryState,
     spellit: SyncSpellItQueryState,
     character_motion: SyncCharacterMotionState,
@@ -867,6 +876,7 @@ pub const SYNC_ACTOR_PROJECTILE_BRANCH: c_int = 27;
 pub const SYNC_GEONOSIS_CONTACT_VISIBILITY: u16 = 4;
 pub const SYNC_GEONOSIS_CONTACT_VISIBILITY_SITE: u32 = 0x436cd2;
 pub const SYNC_ACTOR_LAB_SABER_DAMAGE: c_int = 28;
+pub const SYNC_ACTOR_LAIR_BOX_AIM: c_int = 29;
 pub const SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH: c_int = 25;
 pub const SYNC_TRANSITION_NATIVE_CYCLE: u32 = 2;
 const free_play_entry: u32 = 0x40000000;
@@ -972,7 +982,7 @@ pub const SYNC_PROFILE_BYTES = @as(c_int, 0xb5c0);
 
 pub const SYNC_LAYOUT_VERSION = @as(c_int, 55);
 
-pub const SYNC_WIRE_VERSION = @as(c_int, 243);
+pub const SYNC_WIRE_VERSION = @as(c_int, 244);
 
 pub const SYNC_NATIVE_SPAN_PLAN_MASK = @as(c_uint, 7);
 

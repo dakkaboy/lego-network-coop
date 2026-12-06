@@ -46,7 +46,7 @@ pub fn usable(pointer: usize) bool {
     return body != 0 and s.valid(s.read(usize, body + 0x2c), 0x10);
 }
 
-fn sceneBody(pointer: usize) usize {
+pub fn sceneBody(pointer: usize) usize {
     const body = canisterBody(pointer);
     if (body == 0 or s.read(usize, body) != 0xc69eac) return 0;
     const model = s.read(usize, pointer + 4);

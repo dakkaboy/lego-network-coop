@@ -431,7 +431,7 @@ export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_in
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 70);
+    check(@src(), patches.len == 71);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -3053,6 +3053,57 @@ fn extraGuestForceScan(level: i32) void {
     check(@src(), cf.cadence_force_target_visibility(actor, other, 1, 0) == 1 and s.fire_task_cursor == 1);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 }
+fn lairBoxAim() void {
+    const box_aim = @import("lair_box_aim.zig");
+    mode = 58;
+    setup();
+    frame.level = 36;
+    win.store(i16, actor + 0xdc0, 198);
+    win.store(i16, other + 0xdc0, 324);
+    put(0xfb4944, actor);
+    put(task, 0xc450fc);
+    put(task + 4, model);
+    win.store(u16, model + 0x5a, 0x200);
+    put(model + 0x3c, wrapper);
+    put(wrapper + 0x1a0, body);
+    put(body, 0xc69eac);
+    put(body + 0x28, wrapper);
+    put(body + 0x1c, name);
+    @memcpy(@as([*]u8, @ptrFromInt(name))[0..14], "boxofgrapples\x00");
+    put(0xfb4b6c, 35270);
+
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    const target: box_aim.AimTarget = .{ .actor = other, .kind = 2, .position = .{ -26.74, 0.1, -12.98 } };
+    const position: [4]f32 = .{ -26.74, 0.1, -12.98, 1 };
+    var native = target;
+    var aim = position;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), box_aim.lair_box_aim(actor, task, &native, &aim, 0x84b791, 0) == 0);
+    check(@src(), box_aim.lair_box_aim(actor, task, &native, &aim, 0x84bf41, 1) == 1);
+    check(@src(), frame.fire_task_gate_count == 2);
+    for (frame.fire_task_gates[0..2]) |*entry| check(@src(), @import("fire_validation.zig").valid(entry));
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    // The guest found Grievous while the host's aim query returned zero.
+    check(@src(), box_aim.lair_box_aim(actor, task, &native, &aim, 0x84b791, 1) == 0);
+    native = std.mem.zeroes(box_aim.AimTarget);
+    aim = @splat(0);
+    check(@src(), box_aim.lair_box_aim(actor, task, &native, &aim, 0x84bf41, 0) == 1);
+    check(@src(), std.meta.eql(native, target) and std.meta.eql(aim, position));
+    check(@src(), s.fire_task_cursor == 2 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+}
+
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 3076 and @intFromPtr(&image) < 0x420000 and @intFromPtr(&image) + image.len > 0xfc0000);
     for ([_]usize{ 0xe50000, 0xe60000, 0xe90000, 0xea0000, 0xf90000, 0xfa0000, 0xfb0000 }) |address| protect(address, 0x10000, 4);
@@ -3322,4 +3373,5 @@ fn arenaRunRandomChecks() void {
     droidAimOrder(29);
     droidAimOrder(70);
     droidAimOrder(71);
+    lairBoxAim();
 }
