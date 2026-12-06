@@ -58,7 +58,7 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.spawn_tag = 23;
     out.spawn_source = .{ .producer = switch (mode) {
         80, 81 => 0xa26339a4,
-        82, 83, 85 => 0xf4bd883d,
+        82, 83, 85, 86 => 0xf4bd883d,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -223,7 +223,7 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             80, 81 => 3,
-            82...85 => 36,
+            82...86 => 36,
             20 => 63,
             24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72, 78, 79 => 73,
             29, 32, 37, 50, 58, 60 => 71,
@@ -242,7 +242,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...85 => 338,
+            76, 77, 82...86 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -250,7 +250,7 @@ fn run() Snapshot {
             34, 38, 41, 67, 69 => 10,
             44, 58, 60 => 1,
             25, 52, 68, 79 => 92,
-            53, 59, 82...85 => 11,
+            53, 59, 82...86 => 11,
             55, 63, 76, 77, 80, 81 => 0,
             29, 75 => 114,
             32 => 13,
@@ -270,6 +270,11 @@ fn run() Snapshot {
     if (mode == 85) {
         saved[17] = 0xbf3292c7;
         saved[19] = 0x3f376ec7;
+    }
+    if (mode == 86) {
+        put(provider + 0xb0, 3);
+        saved[17] = 0xbda299ff;
+        saved[19] = 0x3f7f311e;
     }
     enter(&b);
     source();
@@ -304,6 +309,7 @@ fn run() Snapshot {
         if (mode == 55 or mode == 61 or mode == 62 or mode == 70 or mode == 80 or mode == 81) put(provider + 0xb0, 3);
         if (mode >= 82) {
             if (mode <= 84) put(provider + 0xb0, 4);
+            if (mode == 86) put(provider + 0xb0, 3);
             saved[17] = @bitCast(frame.model_inputs[0].input_x);
             saved[19] = @bitCast(frame.model_inputs[0].input_z);
             put(0xe63e14, 0x3f800000);
@@ -327,7 +333,7 @@ fn run() Snapshot {
             18, 27, 54, 63, 76 => 1,
             19, 20, 33, 39, 46, 64, 66, 78 => 10,
             65 => 47,
-            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84, 85 => 0xffff,
+            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84...86 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
@@ -712,6 +718,10 @@ pub fn main() void {
     const lair_guard_priority = run();
     check(@src(), lair_guard_priority.finish != 0 and lair_guard_priority.fault == 0);
     check(@src(), lair_guard_priority.mode == 1 and win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 86;
+    const lair_guard_movement = run();
+    check(@src(), lair_guard_movement.finish != 0 and lair_guard_movement.fault == 0);
+    check(@src(), lair_guard_movement.mode == 3 and win.load(u16, actor + 0x2f4) == 0xffff);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
