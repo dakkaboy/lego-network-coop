@@ -431,7 +431,7 @@ export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_in
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 74);
+    check(@src(), patches.len == 76);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -3151,7 +3151,7 @@ fn gorGrabSupport() void {
 }
 
 fn gorEnvironmentContact() void {
-    const contact = @import("gor_environment_contact.zig").gor_environment_contact;
+    const gor = @import("gor_environment_contact.zig");
     mode = 58;
     setup();
     frame.level = 36;
@@ -3173,16 +3173,23 @@ fn gorEnvironmentContact() void {
     token.frame = @intFromPtr(frame);
     var lease: s.Lease = undefined;
     check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
-    check(@src(), contact(other, -1) == 0 and contact(actor, 7) == 1 and contact(actor, -1) == 0);
-    check(@src(), frame.fire_task_gate_count == 1 and @import("fire_validation.zig").valid(&frame.fire_task_gates[0]));
+    check(@src(), gor.gor_environment_contact(other, -1) == 0 and gor.gor_environment_contact(actor, 7) == 1);
+    check(@src(), gor.gor_environment_contact(actor, -1) == 0 and gor.gor_crush_contact(actor, 0) == 0);
+    var direction: [0x1b]u8 = @splat(0);
+    direction[0x1a] = 1;
+    check(@src(), gor.gor_crush_contact(actor, @intFromPtr(&direction)) == 2);
+    check(@src(), frame.fire_task_gate_count == 2);
+    for (frame.fire_task_gates[0..2]) |*entry| check(@src(), @import("fire_validation.zig").valid(entry));
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 
     client = true;
     token.release += 1;
     check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
-    check(@src(), contact(other, 7) == 0 and s.fire_task_cursor == 0);
-    check(@src(), contact(actor, -1) == 1 and contact(actor, -1) == 0);
-    check(@src(), s.fire_task_cursor == 1 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+    check(@src(), gor.gor_environment_contact(other, 7) == 0 and s.fire_task_cursor == 0);
+    check(@src(), gor.gor_environment_contact(actor, -1) == 1 and gor.gor_environment_contact(actor, -1) == 0);
+    check(@src(), gor.gor_crush_contact(other, @intFromPtr(&direction)) == 0 and s.fire_task_cursor == 1);
+    check(@src(), gor.gor_crush_contact(actor, 0) == 2 and gor.gor_crush_contact(actor, 0) == 0);
+    check(@src(), s.fire_task_cursor == 2 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
 pub fn main() void {

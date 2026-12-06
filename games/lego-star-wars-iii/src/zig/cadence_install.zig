@@ -81,11 +81,13 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [74]hooks.Patch {
+pub fn patches() [76]hooks.Patch {
     return [_]hooks.Patch{
         .{ .address = 0x44495d, .expected = "\x83\xb8\xec\x00\x00\x00\x00\x0f\x84\xe5\x01\x00\x00", .target = @intFromPtr(&@import("gor_grab_support.zig").gor_grab_support_thunk) },
         .{ .address = 0x9ed2c8, .expected = "\x83\xf8\xff\x74\x20", .target = @intFromPtr(&@import("gor_environment_contact.zig").gor_environment_query_thunk) },
         .{ .address = 0x9ed2ed, .expected = "\x8b\x44\x24\x10\x40", .target = @intFromPtr(&@import("gor_environment_contact.zig").gor_environment_actor_end_thunk) },
+        .{ .address = 0x442ae7, .expected = "\x38\x5c\x24\x16\x0f\x84\xcd\x00\x00\x00", .target = @intFromPtr(&@import("gor_environment_contact.zig").gor_crush_hit_thunk) },
+        .{ .address = 0x442cd2, .expected = "\x8b\x44\x24\x2c\x40", .target = @intFromPtr(&@import("gor_environment_contact.zig").gor_crush_actor_end_thunk) },
         .{ .address = 0x82ce21, .expected = "\x84\xc0\x74\x6f\x8b\x44\x24\x68\x8b\x4c\x24\x6c", .target = @intFromPtr(&@import("lair_box_aim.zig").lair_box_aim_thunk) },
         .{ .address = 0x99a39b, .expected = "\x33\x8a\x68\x02\x00\x00", .target = @intFromPtr(&@import("barc_suspension.zig").barc_suspension_thunk) },
         .{ .address = 0x9977c9, .expected = "\xe8\xc2\x4a\xff\xff", .target = @intFromPtr(&@import("barc_alignment.zig").barc_alignment_thunk), .opcode = 0xe8 },

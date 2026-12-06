@@ -94,7 +94,10 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
                 (g.flags == p.SYNC_GEONOSIS_CONTACT_VISIBILITY and (g.character == 356 or g.character == 326) and boolean and
                     data.projectile_branch[1] == p.SYNC_GEONOSIS_CONTACT_VISIBILITY_SITE)),
         p.SYNC_ACTOR_GOR_GRAB_SUPPORT => return clean and boolean,
-        p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => return clean and g.value == 1 and (g.character == 197 or g.character == 198),
+        p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => return g.action == 0 and
+            ((g.flags == 0 and g.value == 1 and (g.character == 197 or g.character == 198)) or
+                (g.flags == p.SYNC_GOR_CRUSH_CONTACT and (g.value == 1 or g.value == 2) and
+                    (g.character == 141 or g.character == 167 or g.character == 197 or g.character == 198))),
         p.SYNC_ACTOR_LAIR_BOX_AIM => {
             const aim = &data.lair_box_aim;
             if (g.action != 0 or g.flags > 1 or g.value < 0 or g.value > 2) return false;
