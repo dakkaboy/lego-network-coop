@@ -56,7 +56,11 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.* = std.mem.zeroes(p.SyncActor);
     out.generation = generation;
     out.spawn_tag = 23;
-    out.spawn_source = .{ .producer = if (mode >= 80) 0xa26339a4 else 29, .serial = 31 };
+    out.spawn_source = .{ .producer = switch (mode) {
+        80, 81 => 0xa26339a4,
+        82, 83 => 0xf4bd883d,
+        else => 29,
+    }, .serial = 31 };
     out.spawn_position[0] = 3;
 }
 export fn entities_slot(_: usize) c_int {
@@ -219,6 +223,7 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             80, 81 => 3,
+            82...84 => 36,
             20 => 63,
             24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72, 78, 79 => 73,
             29, 32, 37, 50, 58, 60 => 71,
@@ -237,7 +242,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77 => 338,
+            76, 77, 82...84 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -245,7 +250,7 @@ fn run() Snapshot {
             34, 38, 41, 67, 69 => 10,
             44, 58, 60 => 1,
             25, 52, 68, 79 => 92,
-            53, 59 => 11,
+            53, 59, 82...84 => 11,
             55, 63, 76, 77, 80, 81 => 0,
             29, 75 => 114,
             32 => 13,
@@ -260,7 +265,8 @@ fn run() Snapshot {
     if (mode == 70 or mode == 55 or mode == 60 or mode == 61 or mode == 62) put(provider + 0xb0, 3);
     if (mode == 71 or mode == 72) win.store(u8, actor + 0x2fa, 1);
     if (mode == 71 or mode == 72 or mode == 58 or mode == 59 or mode >= 73) put(provider + 0xb0, 1);
-    if (mode == 78 or mode >= 80) put(provider + 0xb0, 3);
+    if (mode == 78 or mode == 80 or mode == 81) put(provider + 0xb0, 3);
+    if (mode >= 82) put(provider + 0xb0, 4);
     enter(&b);
     source();
     if (mode == 10) source();
@@ -291,7 +297,13 @@ fn run() Snapshot {
         put(provider + 0xb0, if (mode >= 47) @as(u32, 1) else 2);
         if (mode == 75) put(provider + 0xb0, 4);
         if (mode >= 75 and mode <= 77) put(0xe63e14, 0x3f800000);
-        if (mode == 55 or mode == 61 or mode == 62 or mode == 70 or mode >= 80) put(provider + 0xb0, 3);
+        if (mode == 55 or mode == 61 or mode == 62 or mode == 70 or mode == 80 or mode == 81) put(provider + 0xb0, 3);
+        if (mode >= 82) {
+            put(provider + 0xb0, 4);
+            saved[17] = @bitCast(frame.model_inputs[0].input_x);
+            saved[19] = @bitCast(frame.model_inputs[0].input_z);
+            put(0xe63e14, 0x3f800000);
+        }
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
         win.store(u8, model_object + 0x42, 1);
@@ -311,7 +323,7 @@ fn run() Snapshot {
             18, 27, 54, 63, 76 => 1,
             19, 20, 33, 39, 46, 64, 66, 78 => 10,
             65 => 47,
-            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80, 81 => 0xffff,
+            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
@@ -683,6 +695,15 @@ pub fn main() void {
     mode = 77;
     const unexpected_lair_action = run();
     check(@src(), unexpected_lair_action.fault == 20 and unexpected_lair_action.failure[7] == 9);
+    mode = 82;
+    const lair_hanging_guard = run();
+    check(@src(), lair_hanging_guard.finish != 0 and lair_hanging_guard.fault == 0);
+    check(@src(), lair_hanging_guard.mode == 4 and win.load(u16, actor + 0x2f4) == 0xffff);
+    for (83..85) |variant| {
+        mode = @intCast(variant);
+        const unrelated_guard_request = run();
+        check(@src(), unrelated_guard_request.fault == 20 and unrelated_guard_request.failure[7] == 9);
+    }
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
