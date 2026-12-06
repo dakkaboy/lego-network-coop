@@ -31,13 +31,26 @@ pub export fn entities_update() void {
             }
             continue;
         }
-        if (entry.key.generation == 0 or (entry.model != 0 and entry.model != model) or ((entry.model != 0 or entry.origin_ready != 0) and entry.key.character != read(i16, actor + 0xdc0))) {
-            entry.key.generation = s.generation();
-            entry.origin_ready = 0;
+        const character = read(i16, actor + 0xdc0);
+        const changed = (entry.model != 0 and entry.model != model) or ((entry.model != 0 or entry.origin_ready != 0) and entry.key.character != character);
+        if (entry.key.generation == 0 or changed) {
+            const player_slot = read(i8, actor + 0x55);
+            // Free Play cycles the character in the existing player actor. The
+            // allocator still assigns a new generation for a real actor birth.
+            if (entry.key.generation != 0 and model != 0 and character >= 0 and
+                flags & 0x200 != 0 and player_slot >= 0 and player_slot < 2 and
+                s.player(@intCast(player_slot)) == actor and s.freePlay())
+            {
+                entry.model = model;
+                entry.key.character = character;
+            } else {
+                entry.key.generation = s.generation();
+                entry.origin_ready = 0;
+            }
         }
         if (entry.origin_ready == 0) {
             entry.model = model;
-            entry.key.character = read(i16, actor + 0xdc0);
+            entry.key.character = character;
             entry.origin = read([3]f32, actor + 0x24);
             entry.origin_ready = 1;
         }

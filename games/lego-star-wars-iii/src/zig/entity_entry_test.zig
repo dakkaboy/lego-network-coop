@@ -10,12 +10,16 @@ const check = @import("native_test_support.zig").check;
 const stride = 0x1440;
 var pool_address: usize = 0;
 var players: [8]usize = @splat(0);
+var free_play = false;
 pub const entity_test_api = struct {
     pub fn pool() usize {
         return pool_address;
     }
     pub fn player(index: usize) usize {
         return players[index];
+    }
+    pub fn freePlay() bool {
+        return free_play;
     }
 };
 export fn lan_is_host() c_int {
@@ -483,6 +487,45 @@ fn neverActiveReserve() void {
     source(actor, ref.spawn_tag, 1, 1);
     check(@src(), r.entities_observed_generation(actor) != local_generation and b.entities_bind_native_reference(&ref, actor) == 0);
 }
+fn freePlayCharacterCycle() void {
+    const fixture = Fixture.init();
+    defer fixture.deinit();
+    const frame = fixture.frame;
+    prepareParty(frame);
+    const first = players[0];
+    const second = players[1];
+    put(first + 0x50, 0x203);
+    put(first + 8, 0x1000);
+    source(first, 9, 1, 0);
+    frame.actors[0].spawn_tag = 9;
+    frame.actors[0].spawn_source = .{ .producer = 1, .serial = 0 };
+    frame.actors[0].player = 0;
+    check(@src(), b.entities_bind(frame) != 0);
+    const allocation = r.entities_observed_generation(first);
+
+    free_play = true;
+    defer free_play = false;
+    frame.sequence += 1;
+    frame.inputs[0].pressed = 0x100;
+    frame.actors[0].character = frame.actors[1].character;
+    check(@src(), b.entities_bind_tick(frame) != 0 and r.entities_actor(0, 100) == first);
+    check(@src(), r.entities_actor(1, 101) == second and party.entities_party_matches(frame) == 0);
+
+    character(first, @intCast(frame.actors[0].character));
+    put(first + 8, 0x2000);
+    r.entities_update();
+    var slot: u32 = undefined;
+    var generation: u32 = undefined;
+    check(@src(), r.entities_observed_generation(first) == allocation);
+    check(@src(), r.entities_observed_identity(first, &slot, &generation) != 0 and slot == 0 and generation == 100);
+    check(@src(), b.entities_bind(frame) != 0 and party.entities_party_matches(frame) != 0);
+
+    put(first + 0x50, 0);
+    r.entities_update();
+    put(first + 0x50, 0x203);
+    r.entities_update();
+    check(@src(), r.entities_observed_generation(first) != allocation);
+}
 pub fn main() void {
     var requested: s.Key = .{ .generation = 12, .spawn_tag = 5, .character = 171, .spawn_source = .{ .producer = 0xe033ae01, .serial = 2 } };
     var candidates: [3]s.Key = .{
@@ -509,4 +552,5 @@ pub fn main() void {
     lastWeaponCommand();
     nativeReferenceBinding();
     neverActiveReserve();
+    freePlayCharacterCycle();
 }

@@ -89,7 +89,19 @@ fn bind(frame: *const p.SyncFrame, before_tick: bool) c_int {
             const native_party: i32 = if (initial and state.party_slot >= 2) state.party_slot else state.player;
             if ((native_party < 0) != (pass == 1)) continue;
             const b = &s.bindings[state.slot];
-            if (b.remote_generation != 0 and b.local_slot >= 0 and s.matches(&s.keys[@intCast(b.local_slot)], state)) continue;
+            if (b.remote_generation != 0 and b.local_slot >= 0) {
+                const index: usize = @intCast(b.local_slot);
+                var key = s.keys[index];
+                // This frame contains the host's character after the switch.
+                // Keep the existing binding until the guest runs that input.
+                if (before_tick and state.player >= 0 and state.player < 2 and state.party_slot == state.player and
+                    s.player(@intCast(state.player)) == s.address(index) and
+                    frame.inputs[@intCast(state.player)].pressed & 0x300 != 0 and s.freePlay())
+                {
+                    key.character = state.character;
+                }
+                if (s.matches(&key, state)) continue;
+            }
             if (b.local_slot >= 0 and b.local_slot < count) claimed[@intCast(b.local_slot)] = 0;
             b.* = std.mem.zeroes(s.Binding);
             b.local_slot = -1;

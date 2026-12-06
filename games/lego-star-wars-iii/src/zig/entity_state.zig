@@ -35,9 +35,13 @@ const api = if (@hasDecl(@import("root"), "entity_test_api")) @import("root").en
     pub fn player(index: usize) usize {
         return win.load(usize, 0xfb4940 + index * 4);
     }
+    pub fn freePlay() bool {
+        return win.load(u32, 0xfb4c94) != 0;
+    }
 };
 pub const nativePool = api.pool;
 pub const player = api.player;
+pub const freePlay = api.freePlay;
 pub const read = win.load;
 pub extern fn game_actor_count() c_int;
 pub extern fn lan_is_host() c_int;
