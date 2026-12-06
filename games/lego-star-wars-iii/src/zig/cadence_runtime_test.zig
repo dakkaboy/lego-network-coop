@@ -431,7 +431,7 @@ export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_in
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 71);
+    check(@src(), patches.len == 72);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -3104,6 +3104,47 @@ fn lairBoxAim() void {
     check(@src(), s.fire_task_cursor == 2 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
+fn gorGrabSupport() void {
+    const grab = @import("gor_grab_support.zig");
+    mode = 58;
+    for ([_]usize{ 0, wrapper }, 0..) |host_support, i| {
+        setup();
+        frame.level = 36;
+        win.store(i16, actor + 0xdc0, 198);
+        win.store(i16, other + 0xdc0, 111);
+        put(task + 0x10, model);
+        put(task + 0x14, actor);
+        win.store(u8, task + 0x1a, 0);
+        put(model + 0x20, other);
+        put(body + 0xec, host_support);
+        put(0xfb4b6c, 10815 + 2 * i);
+        const grounded: c_int = @intFromBool(host_support != 0);
+
+        var token = std.mem.zeroes(Token);
+        token.owner = actor;
+        token.owner_nonce = 1;
+        token.thread = win.GetCurrentThreadId();
+        token.release = frame.epoch;
+        token.epoch = frame.epoch;
+        token.sequence = frame.sequence;
+        token.frame = @intFromPtr(frame);
+        var lease: s.Lease = undefined;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+        check(@src(), grab.gor_grab_support(task, body) == grounded);
+        check(@src(), frame.fire_task_gate_count == 1 and @import("fire_validation.zig").valid(&frame.fire_task_gates[0]));
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+        client = true;
+        token.release += 1;
+        put(body + 0xec, if (host_support == 0) wrapper else 0);
+        const guest_support = win.load(usize, body + 0xec);
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        check(@src(), grab.gor_grab_support(task, body) == grounded);
+        check(@src(), win.load(usize, body + 0xec) == guest_support and win.load(u8, task + 0x1a) == 0);
+        check(@src(), s.fire_task_cursor == 1 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+    }
+}
+
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 3076 and @intFromPtr(&image) < 0x420000 and @intFromPtr(&image) + image.len > 0xfc0000);
     for ([_]usize{ 0xe50000, 0xe60000, 0xe90000, 0xea0000, 0xf90000, 0xfa0000, 0xfb0000 }) |address| protect(address, 0x10000, 4);
@@ -3374,4 +3415,5 @@ fn arenaRunRandomChecks() void {
     droidAimOrder(70);
     droidAimOrder(71);
     lairBoxAim();
+    gorGrabSupport();
 }

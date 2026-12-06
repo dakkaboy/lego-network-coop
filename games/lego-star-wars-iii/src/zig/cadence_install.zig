@@ -81,8 +81,9 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [71]hooks.Patch {
+pub fn patches() [72]hooks.Patch {
     return [_]hooks.Patch{
+        .{ .address = 0x44495d, .expected = "\x83\xb8\xec\x00\x00\x00\x00\x0f\x84\xe5\x01\x00\x00", .target = @intFromPtr(&@import("gor_grab_support.zig").gor_grab_support_thunk) },
         .{ .address = 0x82ce21, .expected = "\x84\xc0\x74\x6f\x8b\x44\x24\x68\x8b\x4c\x24\x6c", .target = @intFromPtr(&@import("lair_box_aim.zig").lair_box_aim_thunk) },
         .{ .address = 0x99a39b, .expected = "\x33\x8a\x68\x02\x00\x00", .target = @intFromPtr(&@import("barc_suspension.zig").barc_suspension_thunk) },
         .{ .address = 0x9977c9, .expected = "\xe8\xc2\x4a\xff\xff", .target = @intFromPtr(&@import("barc_alignment.zig").barc_alignment_thunk), .opcode = 0xe8 },
