@@ -1251,7 +1251,11 @@ fn emptyNativeForceScan(level: i32) void {
         put(0xfb4944, 0);
         put(0xfb4c94, 0);
     }
-    put(0xfb4b6c, if (level == 35) 2458 else 1202);
+    put(0xfb4b6c, switch (level) {
+        35 => 2458,
+        36 => 109489,
+        else => 1202,
+    });
     if (level == 34) {
         put(0xfb4c94, 1);
         win.store(f32, actor + 0x24, -0.149781);
@@ -1262,12 +1266,22 @@ fn emptyNativeForceScan(level: i32) void {
         win.store(f32, actor + 0x24, -2.0305192);
         win.store(f32, actor + 0x2c, 6.8412824);
     }
+    if (level == 36) {
+        win.store(f32, actor + 0x24, -26.917767);
+        win.store(f32, actor + 0x2c, -13.635091);
+        win.store(f32, other + 0x24, -29.82651);
+        win.store(f32, other + 0x2c, -13.168236);
+    }
     win.store(i16, actor + 0xdc0, switch (level) {
-        3 => 197,
+        3, 36 => 197,
         34, 35 => 184,
         else => 209,
     });
-    win.store(i16, other + 0xdc0, if (level == 35) 167 else 197);
+    win.store(i16, other + 0xdc0, switch (level) {
+        35 => 167,
+        36 => 198,
+        else => 197,
+    });
     var token = std.mem.zeroes(Token);
     token.owner = actor;
     token.owner_nonce = 1;
@@ -1285,7 +1299,7 @@ fn emptyNativeForceScan(level: i32) void {
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
         _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
         const party = [_]usize{ actor, other };
-        const count: usize = if (level == 79) party.len else 1;
+        const count: usize = if (level == 79 or level == 36) party.len else 1;
         const targets = [_]usize{ other, actor };
         for (party[0..count], targets[0..count]) |caster, target| {
             for ([_]u32{ 1, 2 }) |query_mode| {
@@ -3118,6 +3132,7 @@ pub fn main() void {
     emptyNativeForceScan(3);
     emptyNativeForceScan(34);
     emptyNativeForceScan(35);
+    emptyNativeForceScan(36);
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);
