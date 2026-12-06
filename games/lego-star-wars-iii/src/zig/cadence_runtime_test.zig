@@ -1710,10 +1710,11 @@ fn forceReleaseCountdown(level: i32) void {
             check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
         }
     }
-    if (level == 71 or level == 73) {
+    if (level == 71 or level == 73 or level == 74) {
         const throw_admission = @import("force_request.zig").force_throw_admission;
-        win.store(u16, other + 0xdc0, if (level == 71) 181 else 184);
+        win.store(u16, other + 0xdc0, if (level == 73) 184 else 181);
         put(other + 0x50, 0x203);
+        win.store(f32, other + 0x24, if (level == 74) 40.248913 else 0);
         win.store(f32, other + 0x28, if (level == 71) 5.8 else 0);
         win.store(f32, other + 0x2c, if (level == 73) 36.25 else 0);
         for ([_]u32{ 1, 0 }) |host| {

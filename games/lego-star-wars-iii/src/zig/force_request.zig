@@ -155,8 +155,9 @@ pub export fn force_throw_admission(actor: usize, caster: usize, status: u32) c_
         s.read(u32, caster + 0x50) & 0x200 == 0) return accepted;
     const caster_type = s.read(u16, caster + 0xdc0);
     const level = s.journal.frame.?.level;
+    const lift = level == 74 and caster_type == 181 and s.read(f32, caster + 0x24) > 35;
     const scoped = (level == 71 and caster_type == 181 and s.read(f32, caster + 0x28) > 5.5) or
-        (level == 73 and caster_type == 184 and s.read(f32, caster + 0x2c) > 32);
+        (level == 73 and caster_type == 184 and s.read(f32, caster + 0x2c) > 32) or lift;
     if (!scoped) return accepted;
     const character = s.read(u16, actor + 0xdc0);
     if (character != 321 and character != 333) return accepted;
