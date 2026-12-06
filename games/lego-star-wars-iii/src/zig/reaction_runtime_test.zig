@@ -507,14 +507,14 @@ fn idleWalkReactionClip() void {
     }
 }
 fn vindiLandingReactionClip() void {
-    for ([_]u16{ 201, 201, 201, 333, 201 }, [_]u32{ 973, 975, 974, 973, 974 }, [_]u32{ 975, 973, 975, 975, 976 }) |character, host_clip, guest_clip| {
+    for ([_]u16{ 201, 201, 201, 333, 201, 201, 333, 201 }, [_]i16{ 92, 92, 92, 92, 92, 10, 10, 10 }, [_]u32{ 973, 975, 974, 973, 974, 973, 973, 974 }, [_]u32{ 975, 973, 975, 975, 976, 0xffffffff, 0xffffffff, 0xffffffff }) |character, host_action, host_clip, guest_clip| {
         mode = 67;
         setup();
         clearDebug();
         frame.level = 73;
         source = 0;
         win.store(u16, actor + 0xdc0, character);
-        win.store(i16, actor + 0x2f4, 92);
+        win.store(i16, actor + 0x2f4, host_action);
         var token = tokenFor();
         var lease: s.Lease = undefined;
         begin(&token, &lease, 1);
@@ -531,10 +531,11 @@ fn vindiLandingReactionClip() void {
         reaction_fixture_clip = guest_clip;
         invoke_choice();
         check(@src(), win.load(i16, actor + 0x2f4) == -1);
-        if (character == 201 and guest_clip != 976) {
-            check(@src(), reaction_fixture_clip == host_clip and fault == 0 and r.reaction_finish() != 0);
+        const finish = r.reaction_finish();
+        if (character == 201 and (if (host_action == 92) guest_clip != 976 else host_clip == 973)) {
+            check(@src(), reaction_fixture_clip == host_clip and fault == 0 and finish != 0);
         } else {
-            check(@src(), reaction_fixture_clip == guest_clip and fault == 17 and r.reaction_finish() == 0);
+            check(@src(), reaction_fixture_clip == guest_clip and fault == 17 and finish == 0);
         }
         check(@src(), r.reaction_abort_frame(&lease) != 0);
     }

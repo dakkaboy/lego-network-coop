@@ -16,6 +16,17 @@ fn available(actor: usize, clip: i32) bool {
     const native: *const fn (usize, i32) callconv(.c) u8 = @ptrFromInt(0x8a8e70);
     return s.valid(resource, 0x10) and native(resource, clip) != 0;
 }
+fn vindiLandingChoice(entry: *const p.SyncReactionChoice, actor: usize, action: i32, source: u32, local_clip: u32) bool {
+    if (s.journal.frame.?.level != 73 or s.attacker != 0 or source != 0 or
+        entry.kind != p.SYNC_REACTION_CLIP or entry.payload.clip.source_id != 0 or
+        entry.payload.clip.arena_attacker_generation != 0 or read(u16, actor + 0xdc0) != 201 or action != -1) return false;
+
+    const host_clip = entry.payload.clip.selection.clip;
+    if (host_clip < 973 or host_clip > 975) return false;
+    // During the landing transition the guest can be idle before it resolves a clip.
+    return (entry.old_action == 92 and local_clip >= 973 and local_clip <= 975) or
+        (entry.old_action == 10 and host_clip == 973 and local_clip == std.math.maxInt(u32));
+}
 pub export fn reaction_apply_choice(actor: usize, output: *u32) void {
     var op: s.Lease = undefined;
     if (!s.get(&op)) return;
@@ -40,7 +51,7 @@ pub export fn reaction_apply_choice(actor: usize, output: *u32) void {
         }
         if (s.journal.host == 0) {
             var matches = false;
-            if (s.journal.peek()) |next| if (next.kind == p.SYNC_REACTION_CLIP and next.payload.clip.selection.clip >= -1 and next.payload.clip.arena_attacker_generation == 0 and next.old_action == action and next.payload.clip.source_id == source) {
+            if (s.journal.peek()) |next| if (next.kind == p.SYNC_REACTION_CLIP and next.payload.clip.selection.clip >= -1 and next.payload.clip.arena_attacker_generation == 0 and (next.old_action == action or vindiLandingChoice(next, actor, action, source, local_clip)) and next.payload.clip.source_id == source) {
                 var reference = s.identity(next);
                 matches = s.entities_resolve_reference(&reference) == actor and s.live(&op);
                 if (!s.live(&op)) return;
@@ -97,10 +108,7 @@ pub export fn reaction_apply_choice(actor: usize, output: *u32) void {
                 action == 11 and e.old_action == -1 and e.kind == p.SYNC_REACTION_CLIP and
                 ((e.payload.clip.selection.clip == 73 and local_clip == 73) or
                     (e.payload.clip.selection.clip == 72 and local_clip == 522))) break :matched e.old_action;
-            if (level == 73 and s.attacker == 0 and source == 0 and read(u16, actor + 0xdc0) == 201 and
-                action == -1 and e.old_action == 92 and e.kind == p.SYNC_REACTION_CLIP and
-                e.payload.clip.selection.clip >= 973 and e.payload.clip.selection.clip <= 975 and
-                local_clip >= 973 and local_clip <= 975) break :matched e.old_action;
+            if (vindiLandingChoice(e, actor, action, source, local_clip)) break :matched e.old_action;
             break :matched action;
         } else action;
         // Native selection can retain its input ID when no candidate clip is available.

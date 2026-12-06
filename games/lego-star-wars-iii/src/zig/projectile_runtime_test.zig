@@ -175,8 +175,9 @@ fn primaryCall() usize {
 fn nativeCreation(manager: usize, owner: usize, o: usize, tr: usize, w: usize, flags: u32, x: usize) usize {
     const turret = frame.level == 79 or frame.level == 24;
     const expected_weapon = if (turret or frame.level == 73) frame.shots[0].weapon else 7;
-    const lab_child = mode == 37;
-    const expected_x: f32 = if (frame.level == 74 or lab_child) frame.shots[0].origin[0] else 1;
+    const lab_secondary = mode == 37;
+    const lab_child = lab_secondary and frame.shots[0].source == p.SYNC_SHOT_PROJECTILE_CHILD;
+    const expected_x: f32 = if (frame.level == 74 or lab_secondary) frame.shots[0].origin[0] else 1;
     const expected_flags: u32 = if (lab_child) 0x20010892 else if (turret) 0x800 else 0;
     check(@src(), manager == manager_root and owner == (if (lab_child) @as(usize, 0) else actor) and
         w != 0 and win.load(i8, w) == expected_weapon and flags == expected_flags and x == 0 and
@@ -683,7 +684,8 @@ fn extraBombRoomPadmeShot() void {
     check(@src(), lifecycle.projectiles_finish() != 0);
 }
 
-fn missingLaboratoryProjectileChild(depth: u8) void {
+fn missingLaboratorySecondaryShot(depth: u8) void {
+    const actor_followup = depth == 0;
     mode = 37;
     setup(false);
     session.level = 73;
@@ -694,16 +696,18 @@ fn missingLaboratoryProjectileChild(depth: u8) void {
     const shot = &frame.shots[0];
     shot.* = std.mem.zeroes(p.SyncShot);
     shot.id = 652;
-    shot.owner = -1;
-    shot.weapon = 7;
-    shot.flags = 0x20010892;
-    shot.origin = .{ 1.837059, 0.1157198, 40.32833 };
+    shot.owner = if (actor_followup) 0 else -1;
+    shot.owner_generation = if (actor_followup) 19 else 0;
+    shot.weapon = if (actor_followup) 9 else 7;
+    shot.flags = if (actor_followup) 0 else 0x20010892;
+    shot.origin = if (actor_followup) .{ -0.1374516, 0.03700617, 36.95287 } else .{ 1.837059, 0.1157198, 40.32833 };
     shot.transform = transform.*;
-    shot.source = p.SYNC_SHOT_PROJECTILE_CHILD;
+    shot.source = if (actor_followup) p.SYNC_SHOT_ACTOR_FOLLOWUP else p.SYNC_SHOT_PROJECTILE_CHILD;
     shot.depth = depth;
     shot.has_projectile_seed = 1;
     frame.projectile_count = 1;
     frame.projectiles[0].id = shot.id;
+    if (actor_followup) win.store(u16, actor + 0xdc0, 184);
     begin();
     check(@src(), native_calls == 0 and lifecycle.projectiles_dispatch_pending() == 1);
     check(@src(), lifecycle.projectiles_dispatch_complete() != 0 and native_calls == 1 and tracking.find(652) != null);
@@ -803,8 +807,9 @@ pub fn main() void {
     replayRetainedShot(74, 7, false, false, p.SYNC_SHOT_WEAPON);
     replayRetainedShot(74, 7, false, false, p.SYNC_SHOT_ACTOR_FOLLOWUP);
     extraBombRoomPadmeShot();
-    missingLaboratoryProjectileChild(1);
-    missingLaboratoryProjectileChild(2);
+    missingLaboratorySecondaryShot(0);
+    missingLaboratorySecondaryShot(1);
+    missingLaboratorySecondaryShot(2);
     laboratoryConstructorRetention();
     installedHooks();
 }

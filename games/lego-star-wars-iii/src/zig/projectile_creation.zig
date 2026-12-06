@@ -25,6 +25,12 @@ pub fn canReplayAfterTick(level: i32, shot: *const p.SyncShot) bool {
     if (level == 73 and shot.owner == -1 and shot.weapon == 7 and shot.flags == 0x20010892 and
         shot.source == p.SYNC_SHOT_PROJECTILE_CHILD and (shot.depth == 1 or shot.depth == 2) and shot.has_projectile_seed != 0 and
         shot.origin[2] >= 33 and shot.origin[2] <= 42) return true;
+    if (level == 73 and shot.weapon == 9 and shot.flags == 0 and shot.source == p.SYNC_SHOT_ACTOR_FOLLOWUP and
+        shot.depth == 0 and shot.has_projectile_seed != 0 and shot.origin[2] >= 33 and shot.origin[2] <= 42)
+    {
+        const owner = tracking.actorAt(shot.owner, shot.owner_generation);
+        if (owner != 0 and s.read(u16, owner + 0xdc0) == 184) return true;
+    }
     if (level == 74 and isBombRoomPadmeShot(tracking.actorAt(shot.owner, shot.owner_generation), shot.weapon, shot.flags, shot.source, shot.depth, shot.origin)) return true;
     return isDefenseTurretWeapon(level, shot.weapon, shot.flags, shot.source) and
         isDefenseTurret(tracking.actorAt(shot.owner, shot.owner_generation));
