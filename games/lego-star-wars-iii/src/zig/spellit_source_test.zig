@@ -532,4 +532,51 @@ pub fn main() void {
     bytes(counted, &.{ 7, '#', '1', '2', '5', '3', 0 });
     check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &canister_key, &support_key));
     check(@src(), level.resolve(canister_key[0], canister_key[1]) == body);
+
+    bytes(filename, "LairOfGrievous_A_temp.led\x00");
+    bytes(body_name, "Shrub3\x00");
+    put(shape, 0xc69b7c);
+    win.store(u8, body + 0x19, 0x46);
+    win.store([3]u32, receiver + 0x70, .{ 0xbff32e2b, 0xbd84ae70, 0x3dec7c82 });
+    win.store(f32, receiver + 0x40, 0.99);
+    bytes(counted, "\x07#2632\x00");
+    level.captureLairPlacements(34);
+    check(@src(), level.source(body, &support_key));
+    const shrub_key = support_key;
+    win.store(f32, receiver + 0x40, 0.97);
+    bytes(counted, "\x07#1422\x00");
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &shrub_key, &support_key));
+    check(@src(), level.resolve(shrub_key[0], shrub_key[1]) == body);
+    win.store(f32, receiver + 0x78, 0.2);
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &shrub_key, &support_key));
+    level.captureLairPlacements(34);
+    check(@src(), level.source(body, &support_key) and !std.mem.eql(u32, &shrub_key, &support_key));
+    check(@src(), level.resolve(shrub_key[0], shrub_key[1]) == 0);
+
+    bytes(body_name, "ShrubGreenDYNO_3\x00");
+    put(shape, 0xc695d4);
+    win.store([3]u32, receiver + 0x70, .{ 0xc00a1f13, 0x3e26ac21, 0x3eaffbb0 });
+    bytes(counted, "\x07#2640\x00");
+    level.captureLairPlacements(34);
+    check(@src(), level.source(body, &support_key));
+    const piece_key = support_key;
+    win.store([3]u32, receiver + 0x70, .{ 0xc003848a, 0x3e4a4adc, 0x3e9516c2 });
+    bytes(counted, "\x07#1430\x00");
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &piece_key, &support_key));
+    check(@src(), level.resolve(piece_key[0], piece_key[1]) == body);
+    level.forgetLairPlacement(body);
+    check(@src(), !level.source(body, &support_key) and level.resolve(piece_key[0], piece_key[1]) == 0);
+
+    bytes(body_name, "AerialCrate\x00");
+    put(shape, 0xc69b7c);
+    win.store([3]f32, receiver + 0x70, .{ 2.44, -0.03, 1.27 });
+    bytes(counted, "\x07#2548\x00");
+    level.captureLairPlacements(34);
+    check(@src(), level.source(body, &support_key));
+    const aerial_key = support_key;
+    win.store([3]f32, receiver + 0x70, .{ 2.46, -0.03, 1.28 });
+    bytes(counted, "\x07#1338\x00");
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &aerial_key, &support_key));
+    level.captureLairPlacements(35);
+    check(@src(), !level.source(body, &support_key) and level.resolve(aerial_key[0], aerial_key[1]) == 0);
 }
