@@ -1254,6 +1254,7 @@ fn emptyNativeForceScan(level: i32) void {
     put(0xfb4b6c, switch (level) {
         35 => 2458,
         36 => 109489,
+        37 => 13174,
         else => 1202,
     });
     if (level == 34) {
@@ -1272,14 +1273,20 @@ fn emptyNativeForceScan(level: i32) void {
         win.store(f32, other + 0x24, -29.82651);
         win.store(f32, other + 0x2c, -13.168236);
     }
+    if (level == 37) {
+        win.store(f32, actor + 0x24, -25.65);
+        win.store(f32, actor + 0x2c, -27.19);
+        win.store(f32, other + 0x24, -25.34);
+        win.store(f32, other + 0x2c, -29.50);
+    }
     win.store(i16, actor + 0xdc0, switch (level) {
-        3, 36 => 197,
+        3, 36, 37 => 197,
         34, 35 => 184,
         else => 209,
     });
     win.store(i16, other + 0xdc0, switch (level) {
         35 => 167,
-        36 => 198,
+        36, 37 => 198,
         else => 197,
     });
     var token = std.mem.zeroes(Token);
@@ -1299,7 +1306,7 @@ fn emptyNativeForceScan(level: i32) void {
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
         _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
         const party = [_]usize{ actor, other };
-        const count: usize = if (level == 79 or level == 36) party.len else 1;
+        const count: usize = if (level == 79 or level == 36 or level == 37) party.len else 1;
         const targets = [_]usize{ other, actor };
         for (party[0..count], targets[0..count]) |caster, target| {
             for ([_]u32{ 1, 2 }) |query_mode| {
@@ -3272,6 +3279,7 @@ pub fn main() void {
     emptyNativeForceScan(34);
     emptyNativeForceScan(35);
     emptyNativeForceScan(36);
+    emptyNativeForceScan(37);
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);
