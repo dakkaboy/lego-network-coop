@@ -66,8 +66,8 @@ export fn projectiles_observe_live(object: usize, out: *@import("collision_types
     out.creation_count = 29;
     return 1;
 }
-export fn reaction_client_duplicate_projectile(actor: usize, id: u32) c_int {
-    check(@src(), actor == pool + 0x1440 and id == 17);
+export fn reaction_client_duplicate_projectile(actor: usize, id: u32, rocket_splash: c_int) c_int {
+    check(@src(), actor == pool + 0x1440 and id == 17 and rocket_splash == 0);
     return @intFromBool(mode == 17);
 }
 export fn reaction_damage_begin(receipt: *t.Receipt, actor: usize, id: u32) void {

@@ -3,13 +3,25 @@ const p = @import("protocol.zig");
 const s = @import("reaction_state.zig");
 const validation = @import("reaction_validation.zig");
 const read = s.read;
-pub export fn reaction_client_duplicate_projectile(actor: usize, source: u32) c_int {
+pub export fn reaction_client_duplicate_projectile(actor: usize, source: u32, rocket_splash: c_int) c_int {
     var op: s.Lease = undefined;
     if (source == 0 or !s.get(&op) or !s.active or s.journal.host != 0 or s.journal.failed != 0 or s.journal.cursor == 0 or s.journal.cursor != s.journal.frame.?.reaction_count) return 0;
     const previous = &s.journal.frame.?.reactions[s.journal.cursor - 1];
     var slot: u32 = undefined;
     var generation: u32 = undefined;
-    return @intFromBool(previous.kind == p.SYNC_REACTION_CLIP and previous.payload.clip.source_id == source and s.entities_observed_identity(actor, &slot, &generation) != 0 and s.live(&op) and slot == previous.slot and generation == previous.generation);
+    if (previous.kind != p.SYNC_REACTION_CLIP or previous.payload.clip.source_id != source or
+        s.entities_observed_identity(actor, &slot, &generation) == 0 or !s.live(&op) or slot != previous.slot or generation != previous.generation) return 0;
+
+    // A direct rocket hit can consume the last reaction before the splash kills Fil.
+    const frame = s.journal.frame.?;
+    if (rocket_splash != 0 and frame.level == 36 and s.valid(actor, 0x1440) and
+        read(i16, actor + 0xdc0) == 167 and read(i8, actor + 0xdde) == 1)
+    {
+        for (frame.fire_task_gates[0..frame.fire_task_gate_count]) |*gate| {
+            if (gate.kind == p.SYNC_ACTOR_DEATH_BREAKUP and gate.slot == slot and gate.generation == generation and gate.character == 167 and gate.value == 1) return 0;
+        }
+    }
+    return 1;
 }
 fn available(actor: usize, clip: i32) bool {
     const resource = read(usize, actor + 0xf04);

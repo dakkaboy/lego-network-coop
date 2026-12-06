@@ -341,7 +341,7 @@ fn run() Snapshot {
         } else {
             selected_clip = 9;
             choice.reaction_apply_choice(actor, &selected_clip);
-            if (mode == 23) out.duplicate = choice.reaction_client_duplicate_projectile(actor, source);
+            if (mode == 23) out.duplicate = choice.reaction_client_duplicate_projectile(actor, source, 0);
         }
         out.finish = r.reaction_finish();
         check(@src(), r.reaction_abort_frame(&lease) != 0);
@@ -543,6 +543,41 @@ fn gorReactionClip() void {
         check(@src(), r.reaction_abort_frame(&lease) != 0);
     }
 }
+fn lairLethalRocketSplash() void {
+    mode = 23;
+    setup();
+    frame.level = 36;
+    win.store(i16, actor + 0xdc0, 167);
+    var token = tokenFor();
+    var lease: s.Lease = undefined;
+    begin(&token, &lease, 1);
+    selected_clip = 7;
+    choice.reaction_apply_choice(actor, &selected_clip);
+    check(@src(), frame.reaction_count == 1 and r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0);
+
+    client = true;
+    frame.sequence += 1;
+    token.sequence = frame.sequence;
+    token.release += 1;
+    begin(&token, &lease, 0);
+    win.store(i8, actor + 0xdde, 1);
+    choice.reaction_apply_choice(actor, &selected_clip);
+    check(@src(), choice.reaction_client_duplicate_projectile(actor, source, 1) == 1);
+    const recorded = &frame.reactions[0];
+    const death = &frame.fire_task_gates[0];
+    death.* = std.mem.zeroes(p.SyncFireTaskGate);
+    death.kind = p.SYNC_ACTOR_DEATH_BREAKUP;
+    death.slot = recorded.slot;
+    death.generation = recorded.generation + 1;
+    death.character = 167;
+    death.value = 1;
+    frame.fire_task_gate_count = 1;
+    check(@src(), choice.reaction_client_duplicate_projectile(actor, source, 1) == 1);
+    death.generation = recorded.generation;
+    check(@src(), choice.reaction_client_duplicate_projectile(actor, source, 0) == 1);
+    check(@src(), choice.reaction_client_duplicate_projectile(actor, source, 1) == 0);
+    check(@src(), win.load(i8, actor + 0xdde) == 1 and r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0 and fault == 0);
+}
 fn vindiLandingReactionClip() void {
     for ([_]u16{ 201, 201, 201, 333, 201, 201, 333, 201 }, [_]i16{ 92, 92, 92, 92, 92, 10, 10, 10 }, [_]u32{ 973, 975, 974, 973, 974, 973, 973, 974 }, [_]u32{ 975, 973, 975, 975, 976, 0xffffffff, 0xffffffff, 0xffffffff }) |character, host_action, host_clip, guest_clip| {
         mode = 67;
@@ -703,6 +738,7 @@ pub fn main() void {
     unchangedNativeChoice();
     idleWalkReactionClip();
     gorReactionClip();
+    lairLethalRocketSplash();
     vindiLandingReactionClip();
     arenaBeforeHit();
     blueShadowLiftContact();

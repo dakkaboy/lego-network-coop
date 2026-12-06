@@ -42,7 +42,7 @@ export var arena_contact_resume: usize = 0x410cdc;
 extern var clonewars_spawn_observer_enabled: i32;
 extern fn game_sync_sequence() u32;
 extern fn projectiles_observe_live(usize, *Identity) c_int;
-extern fn reaction_client_duplicate_projectile(usize, u32) c_int;
+extern fn reaction_client_duplicate_projectile(usize, u32, c_int) c_int;
 extern fn reaction_damage_begin(*t.Receipt, usize, u32) void;
 extern fn reaction_damage_complete(*const t.Receipt) void;
 extern fn constructor_lexical_seh(usize, *const fn (usize) callconv(.c) usize, *const fn (usize) callconv(.c) void) usize;
@@ -224,7 +224,10 @@ fn hitInvoke(address: usize) callconv(.c) usize {
     var source: Identity = undefined;
     _ = projectiles_observe_live(obs.word(0xfbcb2c), &source);
     // This native caller retires the projectile independently and ignores HIT's return value.
-    if (s.caller == 0x884e5c and s.args[2] == 1 and s.args[4] == 0 and s.args[5] == 1 and source.status == 1 and reaction_client_duplicate_projectile(s.args[1], source.id) != 0) return 0;
+    if (s.caller == 0x884e5c and s.args[2] == 1 and s.args[4] == 0 and s.args[5] == 1 and source.status == 1) {
+        const rocket_splash: c_int = @intFromBool(source.weapon == 23 and s.args[3] == 0x1088c);
+        if (reaction_client_duplicate_projectile(s.args[1], source.id, rocket_splash) != 0) return 0;
+    }
     s.cause = .{ .previous = active_damage, .id = if (source.status == 1) source.id else 0, .status = source.status, .caller = s.caller };
     active_damage = &s.cause;
     if (clonewars_combat_observer_enabled != 0) {
