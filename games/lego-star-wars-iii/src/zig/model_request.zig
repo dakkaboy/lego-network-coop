@@ -199,10 +199,11 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
             const hub_ambient_landing = frame.level == 3 and resolved == actor and e.character == raw.character and
                 e.spawn_source.producer == 0xa26339a4 and e.input_mode == 3 and raw.input_mode == 3 and
                 e.context.action == 0 and raw.context.action == 0xffff;
-            // MagnaHang can enter the walk action on the host while the guest submits the same movement request.
+            // The same MagnaHang movement request can arrive on either side of the walk transition.
             const lair_guard_walk = lair_guard_movement and
-                (e.input_mode == 1 or e.input_mode == 3 or e.input_mode == 4) and
-                e.context.action == 11 and raw.context.action == 0xffff;
+                ((e.input_mode == 1 and e.context.action == 0xffff and raw.context.action == 11) or
+                    ((e.input_mode == 1 or e.input_mode == 3 or e.input_mode == 4) and
+                        e.context.action == 11 and raw.context.action == 0xffff));
             // These actions take the same path through the model producer. Keep the native action intact.
             if (lab_visible_b1 or lair_visible_guard or (local.context.actor_4c_mask == 1 and
                 (legacy_trooper_motion or hidden_droid_stop or hub_ambient_landing or lair_guard_walk or blueShadowDroidMotion(frame.level, e, &raw) or
