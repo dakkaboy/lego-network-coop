@@ -193,7 +193,8 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                 e.context.action == 0 and raw.context.action == 0xffff;
             // MagnaHang can enter the walk action on the host while the guest submits the same movement request.
             const lair_guard_walk = frame.level == 36 and resolved == actor and e.character == 338 and raw.character == 338 and
-                e.spawn_source.producer == 0xf4bd883d and e.input_mode == 4 and raw.input_mode == 4 and
+                e.spawn_source.producer == 0xf4bd883d and e.input_mode == raw.input_mode and
+                (e.input_mode == 1 or e.input_mode == 4) and
                 e.context.action == 11 and raw.context.action == 0xffff and !capture.zero(e) and
                 @as(u32, @bitCast(e.input_x)) == @as(u32, @bitCast(raw.input_x)) and
                 @as(u32, @bitCast(e.input_z)) == @as(u32, @bitCast(raw.input_z));
