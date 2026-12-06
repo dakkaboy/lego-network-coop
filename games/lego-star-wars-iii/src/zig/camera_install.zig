@@ -9,6 +9,8 @@ extern fn camera_target_end() void;
 extern fn background_device_guard() void;
 extern fn transition_effect_world_guard() void;
 extern fn game_native_section_queue_allowed(usize, i32) c_int;
+extern fn game_capture_free_play_queue(usize, i32, i32, usize) u32;
+extern fn game_accept_free_play_queue(i32, u32) void;
 export const background_device_continue: usize = 0x63b307;
 export const background_device_skip: usize = 0x63b310;
 export const transition_effect_world: usize = 0x8a1a16;
@@ -23,7 +25,10 @@ var background_sampled: u8 = 0;
 
 fn queueSection(manager: usize, destination: i32, mode: i32) callconv(.{ .x86_thiscall = .{} }) u8 {
     if (game_native_section_queue_allowed(manager, destination) == 0) return 0;
-    return original_queue_section.?(manager, destination, mode);
+    const entry = game_capture_free_play_queue(manager, destination, mode, @returnAddress());
+    const queued = original_queue_section.?(manager, destination, mode);
+    if (queued != 0 and entry != 0) game_accept_free_play_queue(destination, entry);
+    return queued;
 }
 
 pub fn queueBackgroundKey(scan: u8) bool {

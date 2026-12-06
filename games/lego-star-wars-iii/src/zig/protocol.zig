@@ -869,6 +869,19 @@ pub const SYNC_GEONOSIS_CONTACT_VISIBILITY_SITE: u32 = 0x436cd2;
 pub const SYNC_ACTOR_LAB_SABER_DAMAGE: c_int = 28;
 pub const SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH: c_int = 25;
 pub const SYNC_TRANSITION_NATIVE_CYCLE: u32 = 2;
+const free_play_entry: u32 = 0x40000000;
+pub fn freePlayEntry(first: i32, second: i32) ?u32 {
+    if (first < 0 or first >= 600 or second < 0 or second >= 600) return null;
+    return free_play_entry | @as(u32, @intCast(first)) | (@as(u32, @intCast(second)) << 10);
+}
+pub fn freePlayParty(entry: u32) ?[2]i32 {
+    if (entry & 0xfff00000 != free_play_entry) return null;
+    const party: [2]i32 = .{ @intCast(entry & 1023), @intCast((entry >> 10) & 1023) };
+    return if (party[0] < 600 and party[1] < 600) party else null;
+}
+pub fn transitionEntryValid(entry: u32) bool {
+    return entry <= SYNC_TRANSITION_NATIVE_CYCLE or freePlayParty(entry) != null;
+}
 
 pub const enum_SyncFireGateKind = c_int;
 
@@ -959,7 +972,7 @@ pub const SYNC_PROFILE_BYTES = @as(c_int, 0xb5c0);
 
 pub const SYNC_LAYOUT_VERSION = @as(c_int, 55);
 
-pub const SYNC_WIRE_VERSION = @as(c_int, 242);
+pub const SYNC_WIRE_VERSION = @as(c_int, 243);
 
 pub const SYNC_NATIVE_SPAN_PLAN_MASK = @as(c_uint, 7);
 

@@ -111,7 +111,7 @@ pub export fn lan_publish_epoch(epoch: u32) void {
     publishEpoch(epoch);
 }
 pub export fn lan_publish_transition(epoch: u32, level: i32, native_entry: u32) void {
-    if (level < -1 or level >= 4096 or native_entry > p.SYNC_TRANSITION_NATIVE_CYCLE) return;
+    if (level < -1 or level >= 4096 or !p.transitionEntryValid(native_entry)) return;
     lock();
     defer unlock();
     if (local_state.epoch != epoch or local_state.level != level) local_state.native_entry = native_entry;
@@ -360,7 +360,7 @@ pub fn sessionStatus(ticket: u32, next: i32, error_code_value: i32) bool {
     return true;
 }
 pub fn sessionPeer(ticket: u32, value: *const Peer) bool {
-    if (value.native_entry > p.SYNC_TRANSITION_NATIVE_CYCLE) return false;
+    if (!p.transitionEntryValid(value.native_entry)) return false;
     lock();
     defer unlock();
     if (!active(ticket)) return false;

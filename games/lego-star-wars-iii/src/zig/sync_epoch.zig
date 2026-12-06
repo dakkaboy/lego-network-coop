@@ -81,7 +81,9 @@ pub export fn game_sync_poll_epoch(target: c_int, transitioning: c_int) c_int {
                 api.coherent_frame_cancel_atomic(0x10000000);
                 return 0;
             }
-            prepare(s.interval.epoch + 1, target, if (transitioning == s.p.SYNC_TRANSITION_NATIVE_CYCLE) s.p.SYNC_TRANSITION_NATIVE_CYCLE else @intFromBool(s.load(u32, 0xfc16b0) != 0));
+            const mode: u32 = @bitCast(transitioning);
+            const entry = if (mode == s.p.SYNC_TRANSITION_NATIVE_CYCLE or s.p.freePlayParty(mode) != null) mode else @intFromBool(s.load(u32, 0xfc16b0) != 0);
+            prepare(s.interval.epoch + 1, target, entry);
             return 1;
         }
     } else {

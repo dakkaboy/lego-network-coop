@@ -30,12 +30,16 @@ var saved_hub_entry: i32 = -1;
 var loaded_coop_wait = false;
 var committed_level: i32 = -1;
 var transition_waiting = false;
+var queued_free_play: struct { session: u32 = 0, level: i32 = -1, entry: u32 = 0 } = .{};
 var hub_return: struct { session: u32 = 0, epoch: u32 = 0, level: i32 = 0 } = .{};
 pub export var clonewars_transition_in_tick: i32 = 0;
 pub export var clonewars_transition_context: [60]u32 = @splat(0);
 pub export var clonewars_transition_debug: [12]u32 = @splat(0);
+pub export var clonewars_free_play_transition_debug: [8]u32 = @splat(0);
 pub export var clonewars_profile_bootstrap_debug: [16]u32 = @splat(0);
 const root_options = @import("root");
+const PrepareFreePlay = *const fn (i32, i32, i32, i32, i32) callconv(.c) void;
+const prepareNativeFreePlay: PrepareFreePlay = @ptrFromInt(0x9d8570);
 extern fn game_state_test_clock() u32;
 fn clockMillis() u32 {
     return if (@hasDecl(root_options, "game_state_test_api") and root_options.game_state_test_api) game_state_test_clock() else GetTickCount();
@@ -267,6 +271,23 @@ fn publishTarget(level: i32, serial: u32, mode: u32) void {
     }
     api.lan_publish_transition(api.game_sync_epoch(), level, api.game_sync_transition_entry());
 }
+pub export fn game_capture_free_play_queue(manager: usize, level: i32, mode: i32, caller: usize) u32 {
+    if (manager != 0xe6e618 or mode != 0 or api.lan_status() != 3 or api.lan_is_host() == 0 or
+        api.game_current_level() != 3 or game_network_level_valid(level) == 0) return 0;
+    const root = ptr(0xfb2e60);
+    const selected = accessible(root, 0x1be4) and read(u32, root + 0x1be0) & 1 != 0;
+    const count = read(u32, 0xfbdd10);
+    const first = if (selected) read(i16, root + 0x1bd6) else read(i16, 0xfbbbf4);
+    const second = if (selected) read(i16, root + 0x1bd8) else read(i16, 0xfbbbf6);
+    clonewars_free_play_transition_debug[0..4].* = .{ word(level), word(first), word(second), @truncate(caller) };
+    clonewars_free_play_transition_debug[7] = count | (@as(u32, @intFromBool(selected)) << 16);
+    if (count != 2 or (!selected and read(u32, 0xfb4c94) == 0)) return 0;
+    return p.freePlayEntry(first, second) orelse 0;
+}
+
+pub export fn game_accept_free_play_queue(level: i32, entry: u32) void {
+    queued_free_play = .{ .session = api.lan_session_serial(), .level = level, .entry = entry };
+}
 fn hostPublication(current: i32, playing: bool, pending: i32) void {
     const desired = desiredLevel();
     if (desired >= 0) {
@@ -274,6 +295,11 @@ fn hostPublication(current: i32, playing: bool, pending: i32) void {
         return;
     }
     if (game_network_level_valid(pending) != 0) {
+        if (queued_free_play.session == api.lan_session_serial() and queued_free_play.level == pending) {
+            clonewars_free_play_transition_debug[4] = queued_free_play.entry;
+            publishTarget(pending, 0, queued_free_play.entry);
+            return;
+        }
         commitTarget(pending, 0, true);
         return;
     }
@@ -283,6 +309,7 @@ fn hostPublication(current: i32, playing: bool, pending: i32) void {
         return;
     }
     if (playing and profileOrPartylessReady() and game_network_level_valid(current) != 0) {
+        if (current == queued_free_play.level) queued_free_play = .{};
         commitTarget(current, 0, false);
         return;
     }
@@ -421,6 +448,27 @@ fn acceptNativeTransition(desired: i32, serial: u32) void {
     if (force_requested) force_loading_seen = true;
     loadStatus(1);
 }
+
+fn prepareFreePlay(root: usize, definition: usize, party: [2]i32) bool {
+    const area = read(i8, definition + 0xf3);
+    const areas = ptr(0xfb5154);
+    const characters = ptr(0xe90188);
+    if (area < 0 or areas == 0 or !accessible(areas + @as(usize, @intCast(area)) * 0xd80, 0xc4) or
+        !win.accessible(root + 0x1bd6, 14, true) or !accessible(characters, 0x50)) return false;
+    const models = ptr(characters + 0x4c);
+    for (party) |character| {
+        const slot = models + @as(usize, @intCast(character)) * 4;
+        if (models == 0 or !accessible(slot, 4) or !accessible(ptr(slot), 0x20)) return false;
+    }
+    const SelectParty = *const fn (usize, i32, i32, i32, i32, i32) callconv(.{ .x86_thiscall = .{} }) void;
+    // Same setup as the hologram's native Free Play confirmation before it queues the level.
+    @as(SelectParty, @ptrFromInt(0x481cb0))(root, party[0], party[1], -1, -1, 0);
+    prepareNativeFreePlay(party[0], party[1], area, -1, 1);
+    win.store(u32, 0xfbdd10, 2);
+    win.store(u32, 0xfb4c80, 1);
+    win.store(u32, 0xfb4c94, 1);
+    return true;
+}
 fn nativeTransition(desired: i32, stage: u32) void {
     if (desired < 0 or desiredLevel() != desired or !profileOrPartylessReady()) return;
     if (api.lan_status() == 3 and api.lan_is_host() == 0 and game_network_profile_ready() == 0) return;
@@ -453,10 +501,16 @@ fn nativeTransition(desired: i32, stage: u32) void {
     if (stage != 0) clonewars_transition_debug[2] +%= 1;
     captureTransitionContext(clonewars_transition_context[0..20], desired);
     @memset(clonewars_transition_context[40..60], 0xffffffff);
-    if (requested_native_entry == 0) {
+    const free_play_party = p.freePlayParty(requested_native_entry);
+    clonewars_free_play_transition_debug[5] = requested_native_entry;
+    if (requested_native_entry == 0 or free_play_party != null) {
+        if (free_play_party) |party| {
+            if (api.game_current_level() != 3 or !prepareFreePlay(root, definition, party)) return;
+            clonewars_free_play_transition_debug[6] +%= 1;
+        }
         // A section exit preserves the party; mission entry discards that path.
         const Queue = *const fn (usize, i32, i32) callconv(.{ .x86_thiscall = .{} }) u8;
-        _ = @as(Queue, @ptrFromInt(0x9097e0))(0xe6e618, desired, 0);
+        if (@as(Queue, @ptrFromInt(0x9097e0))(0xe6e618, desired, 0) != 0 and free_play_party != null) win.store(u32, 0xfbe32c, 1);
     } else {
         const Enter = *const fn (usize, i32, i32, i32) callconv(.c) void;
         @as(Enter, @ptrFromInt(0x8bd740))(definition, -1, -1, 0);

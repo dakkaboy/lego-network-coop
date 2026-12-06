@@ -5,7 +5,9 @@ const abi = @import("abi.zig");
 const win = @import("win32.zig");
 const check = @import("native_test_support.zig").check;
 pub const game_state_test_api = true;
-comptime { _ = @import("profile.zig"); }
+comptime {
+    _ = @import("profile.zig");
+}
 export var native_image: [0x1200000]u8 linksection(".text") = @splat(0);
 const root: usize = 0x20000000;
 const world: usize = 0x20010000;
@@ -43,7 +45,9 @@ var mock: Mock = std.mem.zeroes(Mock);
 var cycle_epochs = false;
 var transition_entry: u32 = 1;
 var remote_epoch_pending = false;
+var remote_destination: ?i32 = null;
 var cycle_calls: u32 = 0;
+var prepared_free_play: u32 = 0;
 export fn game_state_test_clock() u32 {
     return mock.clock;
 }
@@ -104,6 +108,7 @@ export fn game_sync_epoch_level() c_int {
 export fn game_sync_poll_epoch(level: c_int, transitioning: c_int) c_int {
     if (level < 0 and remote_epoch_pending) {
         remote_epoch_pending = false;
+        if (remote_destination) |destination| mock.sync_level = destination;
         mock.epoch += 1;
         mock.sequence = 0;
         mock.scene_initialized = 0;
@@ -114,7 +119,8 @@ export fn game_sync_poll_epoch(level: c_int, transitioning: c_int) c_int {
         mock.epoch += 1;
         mock.sync_level = level;
         if (cycle_epochs) {
-            transition_entry = if (transitioning == p.SYNC_TRANSITION_NATIVE_CYCLE) p.SYNC_TRANSITION_NATIVE_CYCLE else 1;
+            const mode: u32 = @bitCast(transitioning);
+            transition_entry = if (mode == p.SYNC_TRANSITION_NATIVE_CYCLE or p.freePlayParty(mode) != null) mode else 1;
             mock.sequence = 0;
             mock.scene_initialized = 0;
             mock.scene_ready = 0;
@@ -156,6 +162,14 @@ fn section(self: usize, level: c_int, kind: c_int) callconv(.{ .x86_thiscall = .
 }
 fn apply() callconv(.c) void {
     mock.apply_calls += 1;
+}
+fn selectFreePlayParty(self: usize, first: i32, second: i32, first_extra: i32, second_extra: i32, extras: i32) callconv(.{ .x86_thiscall = .{} }) void {
+    check(@src(), self == root and first == 181 and second == 184 and first_extra == -1 and second_extra == -1 and extras == 0);
+    prepared_free_play += 1;
+}
+fn prepareFreePlay(first: i32, second: i32, area: i32, preset: i32, use_free_play: i32) callconv(.c) void {
+    check(@src(), first == 181 and second == 184 and area == 0 and preset == -1 and use_free_play == 1 and prepared_free_play == 1);
+    prepared_free_play += 1;
 }
 fn jump(address: usize, target: usize) void {
     var old: u32 = 0;
@@ -207,7 +221,7 @@ pub fn main() void {
     defer {
         for ([_]usize{ root, world, catalog, profile }) |allocation| check(@src(), win.VirtualFree(allocation, 0, 0x8000) != 0);
     }
-    for ([_]usize{ 0xfb0000, 0xfc0000, 0xe60000, 0xeb0000 }) |address| {
+    for ([_]usize{ 0xfb0000, 0xfc0000, 0xe60000, 0xe90000, 0xeb0000 }) |address| {
         var old: u32 = 0;
         check(@src(), win.VirtualProtect(address, 0x10000, 4, &old) != 0);
     }
@@ -442,4 +456,61 @@ pub fn main() void {
     mock.status = 0;
     game.game_poll();
     check(@src(), game.game_transition_waiting() == 0 and mock.enter_calls == entries_before_wait);
+
+    jump(0x481cb0, @intFromPtr(&selectFreePlayParty));
+    jump(0x9d8570, @intFromPtr(&prepareFreePlay));
+    put(0xfb5154, world);
+    put(0xe90188, world + 0x800);
+    put(world + 0x84c, world + 0x1000);
+    put(world + 0x1000 + 181 * 4, world + 0x800);
+    put(world + 0x1000 + 184 * 4, world + 0x800);
+    mock.status = 3;
+    mock.current = 3;
+    mock.sync_level = 3;
+    put(world + 0x220, catalog + 3 * 0x1b0);
+    put(root + 0x1b78, 14);
+    put(0xe6e61c, 1);
+    put(0xe6f680, 1);
+    put(0xfbdd10, 2);
+    put(0xfb4c94, 1);
+    put(0xfbe32c, 1);
+    win.store(i16, 0xfbbbf4, 181);
+    win.store(i16, 0xfbbbf6, 184);
+    const free_play = p.freePlayEntry(181, 184).?;
+    check(@src(), game.game_capture_free_play_queue(0xe6e618, 1, 1, 0x4e9c2d) == 0);
+    check(@src(), game.game_capture_free_play_queue(0xe6e618, 1, 0, 0x9e8920) == free_play);
+    win.store(i16, root + 0x1bd6, 181);
+    win.store(i16, root + 0x1bd8, 184);
+    put(root + 0x1be0, 1);
+    put(0xfbbbf4, 0);
+    put(0xfb4c94, 0);
+    const queued = game.game_capture_free_play_queue(0xe6e618, 1, 0, 0x4e9c2d);
+    check(@src(), queued == free_play);
+    game.game_accept_free_play_queue(1, queued);
+    put(0xe6f680, 0xffffffff);
+    put(0xfbbbf4, 0);
+    put(0xfbdd10, 0);
+    put(0xfbe32c, 0);
+    put(root + 0x1be0, 0);
+    mock.clock += 4000;
+    game.game_poll();
+    check(@src(), mock.published_level == 1 and mock.published_native == free_play and prepared_free_play == 0 and mock.packet.level == 1);
+
+    mock.host = 0;
+    mock.sync_level = 3;
+    mock.epoch -= 1;
+    mock.incoming = mock.packet;
+    mock.incoming_pending = 1;
+    mock.clock += 4000;
+    put(0xe6e61c, 0xffffffff);
+    put(0xfbdd10, 0);
+    put(0xfb4c94, 0);
+    put(0xfbe32c, 0);
+    remote_destination = 1;
+    remote_epoch_pending = true;
+    game.clonewars_transition_in_tick = 0;
+    const before_section = mock.section_calls;
+    game.game_poll();
+    check(@src(), prepared_free_play == 2 and mock.section_calls == before_section + 1 and win.load(i32, 0xe6e61c) == 1);
+    check(@src(), win.load(u32, 0xfbdd10) == 2 and win.load(u32, 0xfb4c94) == 1 and win.load(u32, 0xfbe32c) == 1);
 }

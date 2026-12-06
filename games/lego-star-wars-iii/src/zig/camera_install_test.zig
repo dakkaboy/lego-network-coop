@@ -136,6 +136,10 @@ export fn game_request_level(_: c_int) void {}
 export fn game_native_section_queue_allowed(_: usize, _: i32) c_int {
     return 1;
 }
+export fn game_capture_free_play_queue(_: usize, _: i32, _: i32, _: usize) u32 {
+    return 0;
+}
+export fn game_accept_free_play_queue(_: i32, _: u32) void {}
 export fn camera_init_observer_snapshot(_: usize, _: u32, _: c_int) void {}
 export fn camera_order_leave_guarded(bridge: *order.Bridge, unwound: c_int) void {
     var machine: s.Machine = undefined;

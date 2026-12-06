@@ -61,7 +61,7 @@ fn packet(socket: usize, kind: u32, payload: []u8, ticket: u32) bool {
     return transfer(socket, std.mem.asBytes(&header), true, ticket) and transfer(socket, payload, true, ticket);
 }
 fn validPeer(peer: *const state.Peer) bool {
-    return peer.level >= -1 and peer.level < 4096 and peer.native_entry <= p.SYNC_TRANSITION_NATIVE_CYCLE and (peer.ready == 0 or peer.ready == 1) and
+    return peer.level >= -1 and peer.level < 4096 and p.transitionEntryValid(peer.native_entry) and (peer.ready == 0 or peer.ready == 1) and
         peer.loading.level >= -1 and peer.loading.level < 4096 and peer.loading.ready <= 1 and peer.loading.skip <= 1 and peer.loading.active <= 1 and peer.auto_skip <= 1 and
         std.math.isFinite(peer.loading.elapsed) and peer.loading.elapsed >= 0 and peer.loading.elapsed <= 86400 and
         preload_input_valid(&peer.preload) != 0 and preload_receipt_valid(&peer.preload_receipt) != 0 and preload_world_ready_valid(&peer.world_ready) != 0 and
