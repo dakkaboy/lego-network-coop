@@ -155,6 +155,14 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
         local.generation = entities_observed_generation(actor);
         raw = local;
         if (entry) |e| {
+            const lair_guard_movement = frame.level == 36 and resolved == actor and e.character == 338 and raw.character == 338 and
+                e.spawn_source.producer == 0xf4bd883d and e.input_mode == raw.input_mode and !capture.zero(e) and
+                @as(u32, @bitCast(e.input_x)) == @as(u32, @bitCast(raw.input_x)) and
+                @as(u32, @bitCast(e.input_z)) == @as(u32, @bitCast(raw.input_z));
+            // Replay the host model branch when the same MagnaHang movement request straddles the walk transition.
+            const lair_visible_guard = lair_guard_movement and e.input_mode == 3 and
+                e.context.actor_4c_mask == 0 and raw.context.actor_4c_mask == 1 and
+                e.context.action == 0xffff and raw.context.action == 11;
             const lab_visible_b1 = frame.level == 73 and frame.epoch >= 2 and resolved == actor and
                 e.character == 321 and raw.character == 321 and e.input_mode == 3 and raw.input_mode == 3 and
                 e.context.actor_4c_mask == 0 and raw.context.actor_4c_mask == 1 and
@@ -165,7 +173,7 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                     e.character == 321 and raw.character == 321 and e.input_mode == 4 and raw.input_mode == 4 and
                     e.context.actor_4c_mask == 1 and raw.context.actor_4c_mask == 0 and
                     e.context.action == 10 and raw.context.action == 0xffff;
-                if (!lab_visible_b1 and !lab_hidden_b1) {
+                if (!lab_visible_b1 and !lab_hidden_b1 and !lair_visible_guard) {
                     state.failed(&op, actor, e, &raw, 9);
                     return;
                 }
@@ -192,14 +200,11 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                 e.spawn_source.producer == 0xa26339a4 and e.input_mode == 3 and raw.input_mode == 3 and
                 e.context.action == 0 and raw.context.action == 0xffff;
             // MagnaHang can enter the walk action on the host while the guest submits the same movement request.
-            const lair_guard_walk = frame.level == 36 and resolved == actor and e.character == 338 and raw.character == 338 and
-                e.spawn_source.producer == 0xf4bd883d and e.input_mode == raw.input_mode and
+            const lair_guard_walk = lair_guard_movement and
                 (e.input_mode == 1 or e.input_mode == 3 or e.input_mode == 4) and
-                e.context.action == 11 and raw.context.action == 0xffff and !capture.zero(e) and
-                @as(u32, @bitCast(e.input_x)) == @as(u32, @bitCast(raw.input_x)) and
-                @as(u32, @bitCast(e.input_z)) == @as(u32, @bitCast(raw.input_z));
+                e.context.action == 11 and raw.context.action == 0xffff;
             // These actions take the same path through the model producer. Keep the native action intact.
-            if (lab_visible_b1 or (local.context.actor_4c_mask == 1 and
+            if (lab_visible_b1 or lair_visible_guard or (local.context.actor_4c_mask == 1 and
                 (legacy_trooper_motion or hidden_droid_stop or hub_ambient_landing or lair_guard_walk or blueShadowDroidMotion(frame.level, e, &raw) or
                     (frame.level == 64 and hiddenEnemyMotionAction(e.context.action) and hiddenEnemyMotionAction(raw.context.action)) or
                     (frame.level == 73 and e.character == 201 and raw.character == 201 and

@@ -58,7 +58,7 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.spawn_tag = 23;
     out.spawn_source = .{ .producer = switch (mode) {
         80, 81 => 0xa26339a4,
-        82, 83, 85, 86 => 0xf4bd883d,
+        82, 83, 85...88 => 0xf4bd883d,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -176,7 +176,7 @@ fn consumers(out: *Snapshot) void {
     if (mode != 7) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     if (mode == 8) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     _ = request.request_priority_checkpoint(&saved, &out.priority);
-    if ((mode == 41 or mode == 78) and s.journal.host == 0 and s.journal.failed == 0) {
+    if ((mode == 41 or mode == 78 or mode == 87) and s.journal.host == 0 and s.journal.failed == 0) {
         var hidden: u32 = 2;
         check(@src(), request.request_hidden_model_checkpoint(&saved, &hidden) == 1 and hidden == @intFromBool(mode == 41));
     }
@@ -223,7 +223,7 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             80, 81 => 3,
-            82...86 => 36,
+            82...88 => 36,
             20 => 63,
             24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72, 78, 79 => 73,
             29, 32, 37, 50, 58, 60 => 71,
@@ -234,7 +234,7 @@ fn run() Snapshot {
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
-        put(actor + 0x4c, if (mode == 78) 0 else 0x400);
+        put(actor + 0x4c, if (mode == 78 or mode == 87 or mode == 88) 0 else 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
             24...27, 33, 34, 43, 45, 53, 54, 59, 67...69, 79 => 201,
             35, 37, 40, 42, 47...49, 56, 61, 64, 65, 70, 71, 72 => 333,
@@ -242,7 +242,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...86 => 338,
+            76, 77, 82...88 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -275,6 +275,12 @@ fn run() Snapshot {
         put(provider + 0xb0, 3);
         saved[17] = 0xbda299ff;
         saved[19] = 0x3f7f311e;
+    }
+    if (mode == 87 or mode == 88) {
+        put(provider + 0xb0, 3);
+        win.store(u8, model_object + 0x42, 1);
+        saved[17] = 0x3ca57400;
+        saved[19] = 0xbe8cfa80;
     }
     enter(&b);
     source();
@@ -337,7 +343,7 @@ fn run() Snapshot {
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
-            43, 67, 73, 79 => 11,
+            43, 67, 73, 79, 87, 88 => 11,
             74 => 12,
             77 => 2,
             44 => 114,
@@ -346,6 +352,14 @@ fn run() Snapshot {
             36, 38, 57, 70 => 22,
             else => 0x29,
         });
+        if (mode == 87 or mode == 88) {
+            put(actor + 0x4c, 0x400);
+            put(actor + 0xcf4, 0x3f800000);
+            put(0xe63e14, 0);
+            win.store(u8, model_object + 0x42, 0);
+            put(provider + 0xb0, 3);
+            if (mode == 88) saved[19] += 1;
+        }
         enter(&b);
         source();
         consumers(&out);
@@ -722,6 +736,14 @@ pub fn main() void {
     const lair_guard_movement = run();
     check(@src(), lair_guard_movement.finish != 0 and lair_guard_movement.fault == 0);
     check(@src(), lair_guard_movement.mode == 3 and win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 87;
+    const lair_visible_guard = run();
+    check(@src(), lair_visible_guard.finish != 0 and lair_visible_guard.fault == 0);
+    check(@src(), lair_visible_guard.mode == 3 and lair_visible_guard.visibility == 1 and lair_visible_guard.cf4 == 0);
+    check(@src(), win.load(u16, actor + 0x2f4) == 11 and win.load(u32, actor + 0x4c) == 0x400);
+    mode = 88;
+    const different_guard_input = run();
+    check(@src(), different_guard_input.fault == 20 and different_guard_input.failure[7] == 9);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
