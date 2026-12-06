@@ -59,7 +59,7 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
             p.SYNC_ACTOR_MELEE_CONTACT => @sizeOf(p.SyncMeleeContact),
             p.SYNC_ACTOR_SABER_TARGET => @sizeOf(p.SyncSaberQueue),
             p.SYNC_ACTOR_PROJECTILE_BRANCH => @sizeOf([2]u32),
-            p.SYNC_ACTOR_LAB_SABER_DAMAGE, p.SYNC_ACTOR_GOR_GRAB_SUPPORT => @sizeOf(u32),
+            p.SYNC_ACTOR_LAB_SABER_DAMAGE, p.SYNC_ACTOR_GOR_GRAB_SUPPORT, p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => @sizeOf(u32),
             p.SYNC_ACTOR_LAIR_BOX_AIM => @sizeOf(p.SyncLairBoxAim),
             p.SYNC_ACTOR_FORCE_ELIGIBILITY => @sizeOf([4]u32),
             else => @sizeOf(p.SyncFireTaskState),
@@ -94,6 +94,7 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
                 (g.flags == p.SYNC_GEONOSIS_CONTACT_VISIBILITY and (g.character == 356 or g.character == 326) and boolean and
                     data.projectile_branch[1] == p.SYNC_GEONOSIS_CONTACT_VISIBILITY_SITE)),
         p.SYNC_ACTOR_GOR_GRAB_SUPPORT => return clean and boolean,
+        p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => return clean and g.value == 1 and (g.character == 197 or g.character == 198),
         p.SYNC_ACTOR_LAIR_BOX_AIM => {
             const aim = &data.lair_box_aim;
             if (g.action != 0 or g.flags > 1 or g.value < 0 or g.value > 2) return false;

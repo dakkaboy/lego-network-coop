@@ -29,7 +29,7 @@ fn length(kind: u32) usize {
         p.SYNC_ACTOR_MELEE_CONTACT => @sizeOf(p.SyncMeleeContact),
         p.SYNC_ACTOR_SABER_TARGET => @sizeOf(p.SyncSaberQueue),
         p.SYNC_ACTOR_PROJECTILE_BRANCH => @sizeOf([2]u32),
-        p.SYNC_ACTOR_LAB_SABER_DAMAGE, p.SYNC_ACTOR_GOR_GRAB_SUPPORT => @sizeOf(u32),
+        p.SYNC_ACTOR_LAB_SABER_DAMAGE, p.SYNC_ACTOR_GOR_GRAB_SUPPORT, p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => @sizeOf(u32),
         p.SYNC_ACTOR_LAIR_BOX_AIM => @sizeOf(p.SyncLairBoxAim),
         p.SYNC_ACTOR_FORCE_ELIGIBILITY => @sizeOf([4]u32),
         else => @sizeOf(p.SyncFireTaskState),
@@ -40,7 +40,7 @@ fn contextFailure(gate: *const p.SyncFireTaskGate, state: [*]const u8) u32 {
     switch (gate.kind) {
         p.SYNC_ACTOR_FORCE_ELIGIBILITY, p.SYNC_ACTOR_LAIR_BOX_AIM => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 20,
         p.SYNC_ACTOR_PROJECTILE_BRANCH => if (!std.mem.eql(u8, data.storage[0..8], state[0..8])) return 29,
-        p.SYNC_ACTOR_LAB_SABER_DAMAGE, p.SYNC_ACTOR_GOR_GRAB_SUPPORT => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 29,
+        p.SYNC_ACTOR_LAB_SABER_DAMAGE, p.SYNC_ACTOR_GOR_GRAB_SUPPORT, p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 29,
         p.SYNC_ACTOR_SABER_TARGET => {
             const local = s.read(p.SyncSaberQueue, @intFromPtr(state));
             if (data.saber_target.clock != local.clock or
@@ -723,7 +723,7 @@ pub fn apply(actor: usize, kind: u32, flags: u16, action: u16, value: c_int, sta
     if (!s.get(&op) or !s.active) return value;
     const bytes = length(kind);
     const failure: c_int = switch (kind) {
-        p.SYNC_FIRE_TASK_VISIBILITY, p.SYNC_ACTOR_DEATH_BREAKUP, p.SYNC_ACTOR_SCRIPT_SHOOT_VISIBILITY, p.SYNC_ACTOR_HAZARD_DEATH, p.SYNC_ACTOR_RYLOTH_FIGHTER_DEATH, p.SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH, p.SYNC_ACTOR_FORCE_ELIGIBILITY, p.SYNC_ACTOR_LAIR_BOX_AIM, p.SYNC_ACTOR_TUBE_CONTACT, p.SYNC_ACTOR_MELEE_CONTACT, p.SYNC_ACTOR_GOR_GRAB_SUPPORT => 0,
+        p.SYNC_FIRE_TASK_VISIBILITY, p.SYNC_ACTOR_DEATH_BREAKUP, p.SYNC_ACTOR_SCRIPT_SHOOT_VISIBILITY, p.SYNC_ACTOR_HAZARD_DEATH, p.SYNC_ACTOR_RYLOTH_FIGHTER_DEATH, p.SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH, p.SYNC_ACTOR_FORCE_ELIGIBILITY, p.SYNC_ACTOR_LAIR_BOX_AIM, p.SYNC_ACTOR_TUBE_CONTACT, p.SYNC_ACTOR_MELEE_CONTACT, p.SYNC_ACTOR_GOR_GRAB_SUPPORT, p.SYNC_ACTOR_GOR_ENVIRONMENT_CONTACT => 0,
         p.SYNC_ACTOR_BREAKUP_VISIBILITY => 1,
         else => value,
     };
