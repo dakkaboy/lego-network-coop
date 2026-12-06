@@ -579,4 +579,22 @@ pub fn main() void {
     check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &aerial_key, &support_key));
     level.captureLairPlacements(35);
     check(@src(), !level.source(body, &support_key) and level.resolve(aerial_key[0], aerial_key[1]) == 0);
+
+    bytes(filename, "LairOfGrievous_C_temp.led\x00");
+    bytes(body_name, "boxofgrapples\x00");
+    put(shape, 0xc697ec);
+    win.store([4]u32, shape + 0x20, .{ 0x3e19491f, 0x3ddd9557, 0x3df00de5, 0x3c23d70a });
+    const crate_position: [3]f32 = .{ -29.40558, 0.1143, -13.1445 };
+    win.store([3]f32, receiver + 0x70, crate_position);
+    bytes(counted, "\x07#5473\x00");
+    level.captureLairPlacements(36);
+    check(@src(), level.source(body, &support_key));
+    const crate_key = support_key;
+    bytes(counted, "\x07#4263\x00");
+    win.store(f32, receiver + 0x78, -13.52);
+    check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &crate_key, &support_key));
+    check(@src(), level.resolve(crate_key[0], crate_key[1]) == body);
+    level.captureLairPlacements(36);
+    check(@src(), level.source(body, &support_key) and !std.mem.eql(u32, &crate_key, &support_key));
+    check(@src(), level.resolve(crate_key[0], crate_key[1]) == 0);
 }

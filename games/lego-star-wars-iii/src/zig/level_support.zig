@@ -43,7 +43,7 @@ fn named(read: *Reader, address: usize, expected: []const u8) bool {
 pub fn captureLairPlacements(level: i32) void {
     placement_scene = 0;
     placement_count = 0;
-    if (level != 34) return;
+    if (level != 34 and level != 36) return;
     var read = Reader.init();
     const ctx = context(&read) orelse return;
     var previous = ctx.scene + 0x10;
@@ -55,7 +55,8 @@ pub fn captureLairPlacements(level: i32) void {
             var body_class: u32 = 0;
             var owner_class: u32 = 0;
             if (read.imageClass(body, &body_class) and body_class == 0x869eac and win.load(u8, body + 0x19) == 0x46 and
-                read.imageClass(current, &owner_class) and owner_class == 0x820f64)
+                read.imageClass(current, &owner_class) and owner_class == 0x820f64 and
+                (level == 34 or named(&read, win.load(usize, body + 0x1c), "boxofgrapples")))
             {
                 const position = win.load([3]f32, current + 0x70);
                 if (@import("validation.zig").finite(position)) {
@@ -147,9 +148,11 @@ fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     const lab_canister = blue_shadow_object and kind == 0x20 and named(read, label, "Canister_Dummy") and
         win.load(usize, body + 0x14) == 0 and win.load(usize, body + 0x98) == 0;
     const shiny_crate = generated_box_owner and kind == 0x40 and named(read, label, "Shiny_S_Crate_2");
-    const lair_placement = body_class == 0x869eac and owner_class == 0x820f64 and
-        win.load(u8, body + 0x19) == 0x46 and win.load(u8, name + 1) == '#' and
-        named(read, filename, "LairOfGrievous_A_temp.led");
+    const lair_placement_candidate = body_class == 0x869eac and owner_class == 0x820f64 and
+        win.load(u8, body + 0x19) == 0x46 and win.load(u8, name + 1) == '#';
+    const lair_a = lair_placement_candidate and named(read, filename, "LairOfGrievous_A_temp.led");
+    const lair_c = lair_placement_candidate and shape_class == 0x8697ec and
+        named(read, filename, "LairOfGrievous_C_temp.led") and named(read, label, "boxofgrapples");
     var hash: Hash = .{};
     if (kind == 0x20 and !lab_canister and !staticLevelSupport(read, &hash, body, owner, name + 1, stored - 1, filename, .{ body_class, shape_class, owner_class })) return false;
     hash.bytes("level-scene-character-support");
@@ -158,15 +161,15 @@ fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     if (!@import("support_shape.zig").geometry(read, &hash, win.load(usize, body + 0x24), shape_class)) return false;
     hash.number(owner_class);
     if (!text(read, &hash, ctx.world + 0x81) or !text(read, &hash, filename) or !text(read, &hash, win.load(usize, entry + 0x40))) return false;
-    if (corridor_box or lab_canister or shiny_crate or lair_placement) {
+    if (corridor_box or lab_canister or shiny_crate or lair_a or lair_c) {
         for (2..stored - 1) |i| if (!std.ascii.isDigit(win.load(u8, name + i))) return false;
         // The scene placement distinguishes repeated props whose generated names differ between peers.
-        if (lair_placement) {
+        if (lair_a or lair_c) {
             if (placement_scene != ctx.scene) return false;
             const base = for (placements[0..placement_count]) |placement| {
                 if (placement.body == body and placement.owner == owner) break placement.position;
             } else return false;
-            hash.bytes("lair-a-start-position");
+            hash.bytes(if (lair_a) "lair-a-start-position" else "lair-c-start-position");
             for (base) |value| hash.number(if (value == 0) 0 else @as(u32, @bitCast(value)));
         } else {
             const placement = win.load([16]f32, owner + 0x40);
