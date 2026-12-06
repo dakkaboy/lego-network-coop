@@ -3131,11 +3131,16 @@ fn gorGrabSupport() void {
         var lease: s.Lease = undefined;
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
         check(@src(), grab.gor_grab_support(task, body) == grounded);
+        // The guest may have released the victim before this host-only recovery check.
+        win.store(u8, task + 0x1a, 1);
+        put(body + 0xec, wrapper);
+        check(@src(), grab.gor_grab_support(task, body) == 1);
         check(@src(), frame.fire_task_gate_count == 1 and @import("fire_validation.zig").valid(&frame.fire_task_gates[0]));
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 
         client = true;
         token.release += 1;
+        win.store(u8, task + 0x1a, 0);
         put(body + 0xec, if (host_support == 0) wrapper else 0);
         const guest_support = win.load(usize, body + 0xec);
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
