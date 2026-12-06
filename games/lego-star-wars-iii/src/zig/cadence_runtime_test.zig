@@ -1249,9 +1249,19 @@ fn emptyNativeForceScan(level: i32) void {
     defer {
         put(0xfb4940, 0);
         put(0xfb4944, 0);
+        put(0xfb4c94, 0);
     }
     put(0xfb4b6c, 1202);
-    win.store(i16, actor + 0xdc0, if (level == 3) 197 else 209);
+    if (level == 34) {
+        put(0xfb4c94, 1);
+        win.store(f32, actor + 0x24, -0.149781);
+        win.store(f32, actor + 0x2c, 3.150453);
+    }
+    win.store(i16, actor + 0xdc0, switch (level) {
+        3 => 197,
+        34 => 184,
+        else => 209,
+    });
     win.store(i16, other + 0xdc0, 197);
     var token = std.mem.zeroes(Token);
     token.owner = actor;
@@ -1270,7 +1280,7 @@ fn emptyNativeForceScan(level: i32) void {
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
         _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
         const party = [_]usize{ actor, other };
-        const count: usize = if (level == 3) 1 else party.len;
+        const count: usize = if (level == 79) party.len else 1;
         const targets = [_]usize{ other, actor };
         for (party[0..count], targets[0..count]) |caster, target| {
             for ([_]u32{ 1, 2 }) |query_mode| {
@@ -3101,6 +3111,7 @@ pub fn main() void {
     hiddenEnemyForceEligibility();
     emptyNativeForceScan(79);
     emptyNativeForceScan(3);
+    emptyNativeForceScan(34);
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);
