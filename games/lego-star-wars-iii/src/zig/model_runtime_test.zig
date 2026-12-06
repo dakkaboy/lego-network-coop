@@ -58,7 +58,7 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.spawn_tag = 23;
     out.spawn_source = .{ .producer = switch (mode) {
         80, 81 => 0xa26339a4,
-        82, 83, 85...88 => 0xf4bd883d,
+        82, 83, 85...89 => 0xf4bd883d,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -223,7 +223,7 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             80, 81 => 3,
-            82...88 => 36,
+            82...89 => 36,
             20 => 63,
             24...28, 33...35, 39...49, 53, 54, 59, 61, 62, 64...69, 71, 72, 78, 79 => 73,
             29, 32, 37, 50, 58, 60 => 71,
@@ -242,7 +242,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...88 => 338,
+            76, 77, 82...89 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -281,6 +281,10 @@ fn run() Snapshot {
         win.store(u8, model_object + 0x42, 1);
         saved[17] = 0x3ca57400;
         saved[19] = 0xbe8cfa80;
+    }
+    if (mode == 89) {
+        saved[17] = 0xbeeaf3c0;
+        saved[19] = 0x3e4771c0;
     }
     enter(&b);
     source();
@@ -343,7 +347,7 @@ fn run() Snapshot {
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
-            43, 67, 73, 79, 87, 88 => 11,
+            43, 67, 73, 79, 87...89 => 11,
             74 => 12,
             77 => 2,
             44 => 114,
@@ -744,6 +748,12 @@ pub fn main() void {
     mode = 88;
     const different_guard_input = run();
     check(@src(), different_guard_input.fault == 20 and different_guard_input.failure[7] == 9);
+    mode = 89;
+    const lair_guard_walk_started_on_guest = run();
+    check(@src(), lair_guard_walk_started_on_guest.finish != 0 and lair_guard_walk_started_on_guest.fault == 0);
+    check(@src(), lair_guard_walk_started_on_guest.mode == 1 and win.load(u16, actor + 0x2f4) == 11);
+    check(@src(), @as(u32, @bitCast(lair_guard_walk_started_on_guest.input.input_x)) == 0xbeeaf3c0 and
+        @as(u32, @bitCast(lair_guard_walk_started_on_guest.input.input_z)) == 0x3e4771c0);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
