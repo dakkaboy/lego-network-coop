@@ -1239,11 +1239,11 @@ fn geonosisVehicleDeath() void {
     check(@src(), decide(actor, model, 0x20) == 0x40000020 and fault == 0);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 }
-fn geonosisEmptyForceScan() void {
+fn emptyNativeForceScan(level: i32) void {
     const scan = @import("force_query_observe.zig");
     mode = 58;
     setup();
-    frame.level = 79;
+    frame.level = level;
     put(0xfb4940, actor);
     put(0xfb4944, other);
     defer {
@@ -1251,7 +1251,7 @@ fn geonosisEmptyForceScan() void {
         put(0xfb4944, 0);
     }
     put(0xfb4b6c, 1202);
-    win.store(i16, actor + 0xdc0, 209);
+    win.store(i16, actor + 0xdc0, if (level == 3) 197 else 209);
     win.store(i16, other + 0xdc0, 197);
     var token = std.mem.zeroes(Token);
     token.owner = actor;
@@ -1269,15 +1269,18 @@ fn geonosisEmptyForceScan() void {
         token.release += 1;
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
         _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
-        for ([_]usize{ actor, other }, [_]usize{ other, actor }) |caster, target| {
+        const party = [_]usize{ actor, other };
+        const count: usize = if (level == 3) 1 else party.len;
+        const targets = [_]usize{ other, actor };
+        for (party[0..count], targets[0..count]) |caster, target| {
             for ([_]u32{ 1, 2 }) |query_mode| {
                 check(@src(), scan.force_query_observe(caster, query_mode, 0) == 1);
                 check(@src(), cf.cadence_force_target_visibility(target, caster, query_mode, 1) == 1);
                 if (variant == 2) _ = gate.apply(actor, p.SYNC_ACTOR_FALL_VISIBILITY, 0, 0, 1, null, &debug);
-                scan.finish_geonosis_force_scan(if (variant == 1) target else 0);
+                scan.finish_empty_force_scan(if (variant == 1) target else 0);
             }
         }
-        check(@src(), frame.fire_task_gate_count == 1 + variant * 4 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+        check(@src(), frame.fire_task_gate_count == 1 + variant * 2 * count and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
         if (variant != 0) continue;
 
         client = true;
@@ -3095,7 +3098,8 @@ pub fn main() void {
     geonosisOwnerlessImpact(400, 10, 0);
     geonosisOwnerlessImpact(326, 2, 0x1fbf);
     hiddenEnemyForceEligibility();
-    geonosisEmptyForceScan();
+    emptyNativeForceScan(79);
+    emptyNativeForceScan(3);
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);

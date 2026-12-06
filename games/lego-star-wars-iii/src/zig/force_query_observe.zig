@@ -11,13 +11,13 @@ const Scan = struct {
     start: u32,
     query: p.SyncForceQueryState,
 };
-threadlocal var geonosis_scan: ?Scan = null;
+threadlocal var force_scan: ?Scan = null;
 
-pub export fn finish_geonosis_force_scan(result: usize) void {
+pub export fn finish_empty_force_scan(result: usize) void {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
-    const scan = geonosis_scan orelse return;
-    geonosis_scan = null;
+    const scan = force_scan orelse return;
+    force_scan = null;
     if (result != 0 or !s.live(&scan.lease) or s.journal.failed != 0 or s.read(u32, 0xfb4b6c) != scan.query.clock) return;
     const frame = s.journal.frame.?;
     if (scan.start >= frame.fire_task_gate_count) return;
@@ -38,14 +38,16 @@ pub export fn force_query_observe(caster: usize, mode: u32, caller: usize) c_int
     defer s.win.SetLastError(saved);
     var lease: s.Lease = undefined;
     // A nested native search invalidates the outer span.
-    const nested = geonosis_scan != null;
-    geonosis_scan = null;
+    const nested = force_scan != null;
+    force_scan = null;
     if (!s.ready(&lease) or !s.valid(caster, 0x1440)) return 0;
     const frame = s.journal.frame.?;
     const character = s.read(u16, caster + 0xdc0);
-    if (!nested and s.journal.host != 0 and frame.level == 79 and (mode == 1 or mode == 2) and
-        ((character == 209 and s.read(usize, 0xfb4940) == caster) or (character == 197 and s.read(usize, 0xfb4944) == caster)))
-    {
+    const player_one = s.read(usize, 0xfb4940);
+    const player_two = s.read(usize, 0xfb4944);
+    const geonosis_player = frame.level == 79 and ((character == 209 and player_one == caster) or (character == 197 and player_two == caster));
+    const resolute_player = frame.level == 3 and character == 197 and player_one == caster;
+    if (!nested and s.journal.host != 0 and (geonosis_player or resolute_player) and (mode == 1 or mode == 2)) {
         var query: p.SyncForceQueryState = .{
             .caster_slot = 0,
             .caster_generation = 0,
@@ -54,7 +56,7 @@ pub export fn force_query_observe(caster: usize, mode: u32, caller: usize) c_int
             .reserved = @splat(0),
         };
         if (s.entities_observed_identity(caster, &query.caster_slot, &query.caster_generation) != 0 and s.live(&lease)) {
-            geonosis_scan = .{ .lease = lease, .start = frame.fire_task_gate_count, .query = query };
+            force_scan = .{ .lease = lease, .start = frame.fire_task_gate_count, .query = query };
             return 1;
         }
     }
@@ -128,7 +130,7 @@ comptime {
         \\    cld
         \\    subl $12,%esp
         \\    pushl 28(%edx)
-        \\    call _finish_geonosis_force_scan
+        \\    call _finish_empty_force_scan
         \\    addl $16,%esp
         \\    fxrstor (%esp)
         \\    movl 512(%esp),%esp
