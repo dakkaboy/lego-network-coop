@@ -101,6 +101,11 @@ pub export fn reaction_apply_choice(actor: usize, output: *u32) void {
             const ambush_projectile = level == 6 and caller == 0x81f27f and source != 0 and
                 e.kind == p.SYNC_REACTION_CLIP and e.payload.clip.selection.clip >= 0 and
                 @as(u32, @bitCast(e.payload.clip.selection.clip)) == local_clip;
+            // Gor's environmental strike can select the same stagger from either action.
+            if (level == 36 and caller == 0x9ed2e0 and source == 0 and
+                e.kind == p.SYNC_REACTION_CLIP and e.payload.clip.selection.clip == 72 and local_clip == 72 and
+                read(u16, actor + 0xdc0) == 197 and
+                ((action == 5 and e.old_action == 11) or (action == 11 and e.old_action == 5))) break :matched e.old_action;
             // The same hit can select the same clip from either idle or walk.
             if ((hidden_enemy_melee or ambush_projectile) and
                 ((action == -1 and e.old_action == 1) or (action == 1 and e.old_action == -1))) break :matched e.old_action;

@@ -506,6 +506,43 @@ fn idleWalkReactionClip() void {
         check(@src(), r.reaction_abort_frame(&lease) != 0);
     }
 }
+fn gorReactionClip() void {
+    for (0..7) |variant| {
+        mode = 120 + @as(u32, @intCast(variant));
+        setup();
+        frame.level = if (variant == 2) 37 else 36;
+        damage_caller = if (variant == 3) 0x9ed2a3 else 0x9ed2e0;
+        source = if (variant == 4) 23 else 0;
+        win.store(u16, actor + 0xdc0, if (variant == 5) 198 else 197);
+        const host_action: i16 = if (variant == 1) 5 else 11;
+        win.store(i16, actor + 0x2f4, host_action);
+        var token = tokenFor();
+        var lease: s.Lease = undefined;
+        begin(&token, &lease, 1);
+        reaction_fixture_clip = 72;
+        invoke_choice();
+        check(@src(), frame.reaction_count == 1 and r.reaction_finish() != 0);
+        check(@src(), r.reaction_abort_frame(&lease) != 0);
+
+        client = true;
+        frame.sequence += 1;
+        token.sequence = frame.sequence;
+        token.release += 1;
+        begin(&token, &lease, 0);
+        const guest_action: i16 = if (variant == 1) 11 else 5;
+        win.store(i16, actor + 0x2f4, guest_action);
+        const guest_clip: u32 = if (variant == 6) 73 else 72;
+        reaction_fixture_clip = guest_clip;
+        invoke_choice();
+        check(@src(), win.load(i16, actor + 0x2f4) == guest_action and reaction_fixture_clip == guest_clip);
+        if (variant < 2) {
+            check(@src(), fault == 0 and s.journal.cursor == 1 and r.reaction_finish() != 0);
+        } else {
+            check(@src(), fault == 17 and s.journal.cursor == 0 and r.reaction_finish() == 0);
+        }
+        check(@src(), r.reaction_abort_frame(&lease) != 0);
+    }
+}
 fn vindiLandingReactionClip() void {
     for ([_]u16{ 201, 201, 201, 333, 201, 201, 333, 201 }, [_]i16{ 92, 92, 92, 92, 92, 10, 10, 10 }, [_]u32{ 973, 975, 974, 973, 974, 973, 973, 974 }, [_]u32{ 975, 973, 975, 975, 976, 0xffffffff, 0xffffffff, 0xffffffff }) |character, host_action, host_clip, guest_clip| {
         mode = 67;
@@ -665,6 +702,7 @@ pub fn main() void {
     installedHooks();
     unchangedNativeChoice();
     idleWalkReactionClip();
+    gorReactionClip();
     vindiLandingReactionClip();
     arenaBeforeHit();
     blueShadowLiftContact();
