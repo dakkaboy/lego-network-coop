@@ -51,11 +51,9 @@ pub export fn force_query_observe(caster: usize, mode: u32, caller: usize) c_int
         s.read(u32, 0xfb4c94) != 0;
     const lair_scan = lair_free_play and (frame.level == 35 or
         (@abs(s.read(f32, caster + 0x24)) < 1.5 and s.read(f32, caster + 0x2c) > 2.8 and s.read(f32, caster + 0x2c) < 3.95));
-    const lair_boss_player = frame.level == 36 and (character == 197 or character == 198) and
+    const lair_storage_player = frame.level == 36 and (character == 197 or character == 198) and
         (caster == player_one or caster == player_two);
-    const lair_boss_scan = lair_boss_player and s.read(f32, caster + 0x24) > -33 and s.read(f32, caster + 0x24) < -25 and
-        s.read(f32, caster + 0x2c) > -19.2 and s.read(f32, caster + 0x2c) < -11.3;
-    if (!nested and s.journal.host != 0 and (geonosis_player or resolute_player or lair_scan or lair_boss_scan) and (mode == 1 or mode == 2)) {
+    if (!nested and s.journal.host != 0 and (geonosis_player or resolute_player or lair_scan or lair_storage_player) and (mode == 1 or mode == 2)) {
         var query: p.SyncForceQueryState = .{
             .caster_slot = 0,
             .caster_generation = 0,

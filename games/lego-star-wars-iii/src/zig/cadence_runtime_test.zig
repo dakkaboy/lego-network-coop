@@ -1267,8 +1267,8 @@ fn emptyNativeForceScan(level: i32) void {
         win.store(f32, actor + 0x2c, 6.8412824);
     }
     if (level == 36) {
-        win.store(f32, actor + 0x24, -26.917767);
-        win.store(f32, actor + 0x2c, -13.635091);
+        win.store(f32, actor + 0x24, -28.913883);
+        win.store(f32, actor + 0x2c, -9.450759);
         win.store(f32, other + 0x24, -29.82651);
         win.store(f32, other + 0x2c, -13.168236);
     }
