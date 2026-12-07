@@ -79,6 +79,8 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
         p.SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH => return clean and boolean and g.character == 417 and zeros(&data.storage),
         p.SYNC_ACTOR_FORCE_ELIGIBILITY => if (g.flags == 5)
             return g.action == 0 and g.value == 1 and (g.character == 321 or g.character == 333) and zeros(data.storage[4..])
+        else if (g.flags == 6)
+            return g.action == 0 and boolean and (g.character == 197 or g.character == 198) and zeros(&data.storage)
         else
             return (g.flags <= 2 or (g.flags == 3 and (g.character == 321 or g.character == 333)) or
                 (g.flags == 4 and (g.character == 181 or g.character == 184))) and g.action == 0 and boolean and

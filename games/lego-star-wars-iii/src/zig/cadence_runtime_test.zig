@@ -3199,6 +3199,47 @@ fn gorEnvironmentContact() void {
     check(@src(), s.fire_task_cursor == 2 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
+fn landingForceRequest() void {
+    const request = @import("force_request.zig");
+    mode = 58;
+    setup();
+    frame.level = 37;
+    frame.sequence = 46130;
+    win.store(i16, actor + 0xdc0, 198);
+    win.store(i16, other + 0xdc0, 197);
+    put(actor + 0x50, 0x200);
+    put(other + 0x50, 0x200);
+    put(0xfb4944, actor);
+    put(0xfb4b6c, 46131);
+    var token: Token = .{
+        .owner = actor,
+        .owner_nonce = 1,
+        .cohort_nonce = 0,
+        .thread = win.GetCurrentThreadId(),
+        .release = frame.epoch,
+        .epoch = frame.epoch,
+        .sequence = frame.sequence,
+        .frame = @intFromPtr(frame),
+    };
+    var lease: s.Lease = undefined;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), request.force_request_entry(other, 1) == 0 and frame.fire_task_gate_count == 0);
+    check(@src(), request.force_request_entry(actor, 1) == 1);
+    check(@src(), request.eligible(actor, .area, true) and request.eligible(actor, .action, true) and request.eligible(actor, .available, true));
+    check(@src(), request.force_request_entry(actor, 0) == -1 and frame.fire_task_gate_count == 5);
+    for (frame.fire_task_gates[0..5]) |*entry| check(@src(), @import("fire_validation.zig").valid(entry));
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), request.force_request_entry(other, 1) == 0 and s.fire_task_cursor == 0);
+    check(@src(), request.force_request_entry(actor, 0) == 1);
+    check(@src(), request.eligible(actor, .area, false) and request.eligible(actor, .action, false) and request.eligible(actor, .available, false));
+    check(@src(), request.force_request_entry(actor, 1) == -1 and s.fire_task_cursor == 5);
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+}
+
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 3076 and @intFromPtr(&image) < 0x420000 and @intFromPtr(&image) + image.len > 0xfc0000);
     for ([_]usize{ 0xe50000, 0xe60000, 0xe90000, 0xea0000, 0xf90000, 0xfa0000, 0xfb0000 }) |address| protect(address, 0x10000, 4);
@@ -3472,4 +3513,5 @@ fn arenaRunRandomChecks() void {
     lairBoxAim();
     gorGrabSupport();
     gorEnvironmentContact();
+    landingForceRequest();
 }

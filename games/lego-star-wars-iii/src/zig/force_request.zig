@@ -20,8 +20,14 @@ export var force_request_available_skip: usize = 0x84bd31;
 export const force_request_first_target_continue: usize = 0x84bd13;
 export const force_request_first_target_skip: usize = 0x84bd21;
 pub export var clonewars_force_eligibility_debug: [5][4]u32 = @splat(@splat(0));
+pub export var clonewars_landing_force_request_debug: [4]u32 = @splat(0);
 
-const Stage = enum(u16) { area, action, available, release_expired, first_target, throw_admission };
+const Stage = enum(u16) { area, action, available, release_expired, first_target, throw_admission, landing_request };
+fn landingPlayer(actor: usize, level: i32, character: u16) bool {
+    return level == 37 and (character == 197 or character == 198) and
+        (actor == s.read(usize, 0xfb4940) or actor == s.read(usize, 0xfb4944));
+}
+
 pub export fn force_request_begin(actor: usize) c_int {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
@@ -38,14 +44,28 @@ pub export fn force_request_begin(actor: usize) c_int {
     return if (gate.labCompanionMovesWithoutForceRequest(clock)) -1 else 0;
 }
 
+pub export fn force_request_entry(actor: usize, native_new: c_int) c_int {
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    var lease: s.Lease = undefined;
+    if (s.ready(&lease) and s.valid(actor, 0x1440) and s.read(u32, actor + 0x50) & 0x200 != 0 and
+        landingPlayer(actor, s.journal.frame.?.level, s.read(u16, actor + 0xdc0)))
+    {
+        const new = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, @backingInt(Stage.landing_request), 0, native_new, null, &clonewars_landing_force_request_debug);
+        return if (!s.live(&lease)) 0 else if (new != 0) 1 else -1;
+    }
+    return force_request_begin(actor);
+}
+
 pub fn eligible(actor: usize, stage: Stage, local: bool) bool {
     var lease: s.Lease = undefined;
     if (!s.ready(&lease) or !s.valid(actor, 0x1440) or s.read(u32, actor + 0x50) & 0x200 == 0) return local;
     const level = s.journal.frame.?.level;
     const character = s.read(u16, actor + 0xdc0);
     const upper_corridor = level == 71 and character == 181 and s.read(f32, actor + 0x28) > 5.5;
-    if (level != 64 and !(level == 73 and character == 184) and !upper_corridor) return local;
-    if (stage == .first_target and level == 64) return local;
+    const landing = landingPlayer(actor, level, character);
+    if (level != 64 and !(level == 73 and character == 184) and !upper_corridor and !landing) return local;
+    if (stage == .first_target and (level == 64 or landing)) return local;
     const index = @backingInt(stage);
     return @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, index, 0, @intFromBool(local), null, &clonewars_force_eligibility_debug[index]) != 0;
 }
@@ -226,9 +246,14 @@ comptime {
         \\    movl $0x1f80,516(%esp)
         \\    ldmxcsr 516(%esp)
         \\    cld
-        \\    subl $12,%esp
+        \\    subl $8,%esp
+        \\    movl 20(%edx),%eax
+        \\    cmpl 24(%edx),%eax
+        \\    setne %al
+        \\    movzbl %al,%eax
+        \\    pushl %eax
         \\    pushl 4(%edx)
-        \\    call _force_request_begin
+        \\    call _force_request_entry
         \\    addl $16,%esp
         \\    fxrstor (%esp)
         \\    movl 512(%esp),%esp
