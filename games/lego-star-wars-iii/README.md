@@ -21,7 +21,7 @@ Install Zig 0.17.1. With Zig on `PATH`, run this in the game project directory.
 ./build-camera.ps1
 ```
 
-The x86 build writes `d3d9.dll` and `clonewars-camera.dll` to `build/`. The proxy loads the mod, which owns the camera, game hooks and network session. Both players need the same build.
+The x86 build writes `d3d9.dll` and `clonewars-camera.dll` to `build/`. The proxy loads the mod, which owns the camera, game hooks and network session. Both players need the same build. The two DLLs work on their own without LEGO Core or Enhanced.
 
 ## Run
 

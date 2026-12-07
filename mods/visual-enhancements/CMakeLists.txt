@@ -1,7 +1,0 @@
-cmake_minimum_required(VERSION 3.21)
-project(lego_visual_enhancements LANGUAGES CXX)
-if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
-    message(FATAL_ERROR "Build the game plugin for Win32")
-endif()
-add_library(lego-visual-enhancements SHARED portraits.cpp)
-set_property(TARGET lego-visual-enhancements PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

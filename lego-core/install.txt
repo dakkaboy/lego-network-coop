@@ -1,9 +1,0 @@
-LEGO Core – LEGO Star Wars III: The Clone Wars
-
-Закройте игру. Сохраните копии d3d9.dll и clonewars-camera.dll, если они уже установлены. Распакуйте архив в папку с LEGOCloneWars.exe. Сохраняйте структуру папок: ядро d3d9.dll лежит рядом с игрой, моды – в mods/multiplayer и mods/visual-enhancements. Запустите игру, откройте «Графика» и включите DLAA. Там же можно включить генерацию кадров 2×. Изменения применятся после перезапуска игры.
-
-Графика по умолчанию использует настройки игры. Режим 2× создаёт один дополнительный кадр между игровыми кадрами и работает вместе с DLAA. Для него нужны совместимая видеокарта NVIDIA и драйвер с поддержкой Frame Generation. Проверено на RTX 5070 в секции A Blue Shadow Virus. Векторы движения рассчитываются по камере и глубине. Быстро движущиеся персонажи и частицы могут оставлять следы. Интервалы вывода и частота кадров зависят от нагрузки.
-
-Close the game. Back up any existing d3d9.dll and clonewars-camera.dll. Extract the archive beside LEGOCloneWars.exe. Keep the folder structure: d3d9.dll belongs beside the game, and the mods belong in mods/multiplayer and mods/visual-enhancements. Open Graphics in the game to change DLAA and frame generation. Restart the game to apply changes.
-
-Graphics enhancements are off by default. Frame generation requires NVIDIA hardware and driver support for DLSS Frame Generation. The live path uses camera motion and scene depth. Animated objects and particles do not have individual motion vectors. The game writes graphics status to lego-graphics-<PID>.log next to its executable when the graphics backend loads.

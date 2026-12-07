@@ -151,14 +151,10 @@ pub fn build(b: *std.Build) void {
     game.root_module.linkSystemLibrary("shell32", .{ .use_pkg_config = .no });
     game.root_module.linkSystemLibrary("gdi32", .{ .use_pkg_config = .no });
     game.root_module.linkSystemLibrary("winmm", .{ .use_pkg_config = .no });
-    const core_proxy = b.createModule(.{ .root_source_file = b.path("../../lego-core/src/d3d9.zig"), .target = native_target, .optimize = .ReleaseSafe });
-    const adapter = module(b, native_target, .ReleaseSafe, "src/zig/proxy.zig");
-    core_proxy.addImport("game_adapter", adapter);
-    const proxy_object = b.addObject(.{ .name = "d3d9-proxy", .root_module = core_proxy, .use_llvm = true });
+    const proxy_object = b.addObject(.{ .name = "d3d9-proxy", .root_module = module(b, native_target, .ReleaseSafe, "src/zig/proxy.zig"), .use_llvm = true });
     const native_proxy = b.addLibrary(.{ .name = "d3d9", .linkage = .dynamic, .root_module = b.createModule(.{ .target = native_target, .optimize = .ReleaseSafe, .link_libc = true }), .use_llvm = true, .win32_module_definition = b.path("src/engine/proxy.def") });
     configureMsvcLibc(b, proxy_object);
     configureMsvcLibc(b, native_proxy);
-    native_proxy.root_module.linkSystemLibrary("user32", .{ .use_pkg_config = .no });
     native_proxy.root_module.addObject(proxy_object);
     const native_dlls = b.step("dll-native", "Build game DLLs directly with Zig");
     native_dlls.dependOn(&b.addInstallArtifact(game, .{}).step);
