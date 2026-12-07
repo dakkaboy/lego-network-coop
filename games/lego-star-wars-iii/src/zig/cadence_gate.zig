@@ -5,6 +5,8 @@ const equal = @import("validation.zig").equal;
 extern fn physics_effect_body_resolve(u32, u32) usize;
 extern fn physics_effect_body_source(usize, *[2]u32) c_int;
 pub export var clonewars_aim_task_context_failure: [22]u32 = @splat(0);
+pub export var clonewars_geonosis_rts_replay_debug: [5]u32 = @splat(0);
+threadlocal var replaying_rts_contact = false;
 fn supportAcquisition(local: *const p.SyncCharacterMotionState, expected: *const p.SyncCharacterMotionState) bool {
     if (!@import("character_support.zig").canAcquire(local, expected)) return false;
     if (local.support_frame == 0) return true;
@@ -13,7 +15,7 @@ fn supportAcquisition(local: *const p.SyncCharacterMotionState, expected: *const
     return @import("character_support.zig").accepts(body, expected) and
         @import("support_reference.zig").source(body, expected, &source) and source[0] == expected.support_frame and source[1] == expected.support_event;
 }
-fn length(kind: u32) usize {
+fn length(kind: u32, flags: u16) usize {
     return switch (kind) {
         p.SYNC_ACTOR_RTS_COMPETITOR => @sizeOf(p.SyncRtsCompetitorState),
         p.SYNC_ACTOR_FORCE_GEOMETRY => @sizeOf(p.SyncForceGeometryState),
@@ -28,7 +30,7 @@ fn length(kind: u32) usize {
         p.SYNC_ACTOR_TUBE_CONTACT => @sizeOf([3]f32),
         p.SYNC_ACTOR_MELEE_CONTACT => @sizeOf(p.SyncMeleeContact),
         p.SYNC_ACTOR_SABER_TARGET => @sizeOf(p.SyncSaberQueue),
-        p.SYNC_ACTOR_PROJECTILE_BRANCH => @sizeOf([2]u32),
+        p.SYNC_ACTOR_PROJECTILE_BRANCH => if (flags == 3) @sizeOf([4]u32) else @sizeOf([2]u32),
         p.SYNC_ACTOR_LAB_SABER_DAMAGE => @sizeOf(u32),
         p.SYNC_ACTOR_FORCE_ELIGIBILITY => @sizeOf([4]u32),
         else => @sizeOf(p.SyncFireTaskState),
@@ -38,7 +40,7 @@ fn contextFailure(gate: *const p.SyncFireTaskGate, state: [*]const u8) u32 {
     const data = &gate.payload;
     switch (gate.kind) {
         p.SYNC_ACTOR_FORCE_ELIGIBILITY => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 20,
-        p.SYNC_ACTOR_PROJECTILE_BRANCH => if (!std.mem.eql(u8, data.storage[0..8], state[0..8])) return 29,
+        p.SYNC_ACTOR_PROJECTILE_BRANCH => if (!std.mem.eql(u8, data.storage[0..length(gate.kind, gate.flags)], state[0..length(gate.kind, gate.flags)])) return 29,
         p.SYNC_ACTOR_LAB_SABER_DAMAGE => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 29,
         p.SYNC_ACTOR_SABER_TARGET => {
             const local = s.read(p.SyncSaberQueue, @intFromPtr(state));
@@ -367,7 +369,7 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
         if (entry.kind != kind or entry.flags != flags or entry.action != action) return null;
         if (state) |pointer| {
             if (contextFailure(entry, pointer) != 0) return null;
-            const bytes = length(kind);
+            const bytes = length(kind, flags);
             @memcpy(pointer[0..bytes], entry.payload.storage[0..bytes]);
         }
         s.early_actor_gates.set(i);
@@ -566,16 +568,50 @@ fn skipHiddenLabAim(op: *const s.Lease, actor: usize, state: [*]const u8) void {
     s.fire_task_cursor = index;
 }
 
+fn replayGeonosisContacts(op: *const s.Lease, actor: usize) void {
+    if (replaying_rts_contact) return;
+    const frame = s.journal.frame.?;
+    const clock = s.read(u32, 0xfb4b6c);
+    var end = s.fire_task_cursor;
+    while (end < frame.fire_task_gate_count) : (end += 1) {
+        const entry = &frame.fire_task_gates[end];
+        if (entry.kind != p.SYNC_ACTOR_PROJECTILE_BRANCH or entry.flags != 3) break;
+        if (entry.payload.rts_contact[0] != clock or entry.payload.rts_contact[2] == 0) return;
+    }
+    if (end == s.fire_task_cursor or end >= frame.fire_task_gate_count) return;
+    const expected = &frame.fire_task_gates[end];
+    if (expected.kind != p.SYNC_ACTOR_RTS_COMPETITOR or expected.flags != 0 or expected.action != 0) return;
+    if (s.entities_resolve_reference(&s.reference(expected)) != actor or !s.live(op)) return;
+    replaying_rts_contact = true;
+    defer replaying_rts_contact = false;
+    while (s.fire_task_cursor < end) {
+        const start = s.fire_task_cursor;
+        const entry = &frame.fire_task_gates[start];
+        const target = s.entities_resolve_reference(&s.reference(entry));
+        if (target == 0 or !s.live(op)) return;
+        clonewars_geonosis_rts_replay_debug[0] +%= 1;
+        clonewars_geonosis_rts_replay_debug[2..5].* = .{ frame.sequence, clock, entry.slot };
+        const effect: u32 = if (entry.payload.rts_contact[1] == 2) 0x1fbf else 0;
+        @import("collision.zig").replayRtsContact(target, entry.payload.rts_contact[2], entry.payload.rts_contact[3], effect);
+        if (!s.live(op) or s.journal.failed != 0 or s.fire_task_cursor != start + 1) return;
+        clonewars_geonosis_rts_replay_debug[1] +%= 1;
+    }
+}
+
 pub fn apply(actor: usize, kind: u32, flags: u16, action: u16, value: c_int, state: ?[*]u8, debug: *[4]u32) c_int {
     var op: s.Lease = undefined;
     if (!s.get(&op) or !s.active) return value;
-    const bytes = length(kind);
+    const bytes = length(kind, flags);
     const failure: c_int = switch (kind) {
         p.SYNC_FIRE_TASK_VISIBILITY, p.SYNC_ACTOR_DEATH_BREAKUP, p.SYNC_ACTOR_SCRIPT_SHOOT_VISIBILITY, p.SYNC_ACTOR_HAZARD_DEATH, p.SYNC_ACTOR_RYLOTH_FIGHTER_DEATH, p.SYNC_ACTOR_GEONOSIS_VEHICLE_DEATH, p.SYNC_ACTOR_FORCE_ELIGIBILITY, p.SYNC_ACTOR_TUBE_CONTACT, p.SYNC_ACTOR_MELEE_CONTACT => 0,
         p.SYNC_ACTOR_BREAKUP_VISIBILITY => 1,
         else => value,
     };
     if (s.journal.failed != 0) return failure;
+    if (s.journal.host == 0 and s.journal.frame.?.level == 79 and kind == p.SYNC_ACTOR_RTS_COMPETITOR and flags == 0 and action == 0) {
+        replayGeonosisContacts(&op, actor);
+        if (!s.live(&op) or s.journal.failed != 0) return failure;
+    }
     if (s.journal.host == 0 and (kind == p.SYNC_ACTOR_CHARACTER_MOTION or kind == p.SYNC_ACTOR_RTS_COMPETITOR) and flags == 0 and action == 0) {
         if (state) |pointer| {
             skipSpellItNoOp(&op, actor, kind, pointer);

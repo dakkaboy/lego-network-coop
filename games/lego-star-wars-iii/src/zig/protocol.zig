@@ -497,6 +497,7 @@ const FireTaskPayload = extern union {
     melee_contact: SyncMeleeContact,
     saber_target: SyncSaberQueue,
     projectile_branch: [2]u32,
+    rts_contact: [4]u32,
     force_geometry: SyncForceGeometryState,
     spellit: SyncSpellItQueryState,
     character_motion: SyncCharacterMotionState,

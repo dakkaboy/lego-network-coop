@@ -171,6 +171,14 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
             {
                 local.context.action = e.context.action;
             }
+            // After the Vindi cutscene, the B2 can enter action 102 one substate behind.
+            if (frame.level == 73 and resolved == actor and e.character == 333 and raw.character == 333 and
+                e.input_mode == 1 and raw.input_mode == 1 and e.context.actor_4c_mask == 1 and
+                e.context.action == 102 and raw.context.action == 102 and
+                e.context.substate_2fa == 1 and raw.context.substate_2fa == 0)
+            {
+                local.context.substate_2fa = e.context.substate_2fa;
+            }
             if (local.context.actor_4c_mask == 0) {
                 local.context.cf4_raw = e.context.cf4_raw;
                 local.context.model_42 = e.context.model_42;
@@ -205,6 +213,8 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
     s.raw_source_context = raw.context;
     s.canonicalized_fields = mask;
     if (state.journal.host == 0) {
+        if (local.context.substate_2fa != raw.context.substate_2fa)
+            win.store(u8, actor + 0x2fa, @intCast(local.context.substate_2fa));
         if (e.context.actor_4c_mask == 0 and raw.context.cf4_raw != e.context.cf4_raw) {
             win.store(u32, actor + 0xcf4, e.context.cf4_raw);
             state.clonewars_model_visibility_debug[0] +%= 1;

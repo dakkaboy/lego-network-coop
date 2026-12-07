@@ -172,6 +172,18 @@ fn begin(scope: *t.Scope, kind: u32, caller: u32, args: [6]u32) void {
         }
     };
     snapshot.source(&r.source, object, origin);
+    if (kind == 1 and caller == 0x81f27f and r.native_level == 79 and
+        (r.before[1].character == 326 or r.before[1].character == 356) and r.source.weapon == 58)
+    {
+        const actor = args[1];
+        for ([_]usize{ 0x794, 0x8f0, 0xc7c, 0xca8, 0xce4, 0xd54, 0xddc, 0x2f0, 0x2f8 }, 0..) |offset, index| {
+            r.descriptor_words[index] = obs.word(actor + offset);
+        }
+        const definition = obs.word(actor + 0xf08);
+        r.descriptor_words[9] = obs.word(definition +% 0x14);
+        const config = obs.word(definition +% 0x2c);
+        r.descriptor_words[10] = obs.word(config +% 0xd0);
+    }
     if (kind == 2 and args[4] != 0) {
         r.descriptor_local = args[4];
         r.descriptor_valid = @intFromBool(obs.read(args[4], std.mem.asBytes(&r.descriptor_words)));
