@@ -155,6 +155,7 @@ fn startHost() void {
 }
 
 pub fn install() void {
+    @import("ui_audio.zig").installNative();
     const sites = .{
         .{ 0x76010f, 0x757f60, @intFromPtr(&initialize), 0xe8 },
         .{ 0x758272, 0x6b15d0, @intFromPtr(&selected), 0xe8 },

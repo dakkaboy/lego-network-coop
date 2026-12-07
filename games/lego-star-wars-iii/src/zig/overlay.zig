@@ -13,8 +13,6 @@ const Bounds = struct { x: f32, y: f32, w: f32, h: f32 };
 const MouseTracking = extern struct { size: u32, flags: u32, window: usize, hover_time: u32 };
 const api = struct {
     extern "shell32" fn ShellExecuteW(usize, [*:0]const u16, [*:0]const u16, ?[*:0]const u16, ?[*:0]const u16, c_int) callconv(.winapi) usize;
-    extern "gdi32" fn AddFontMemResourceEx(usize, u32, usize, *u32) callconv(.winapi) usize;
-    extern "gdi32" fn RemoveFontMemResourceEx(usize) callconv(.winapi) i32;
     extern "kernel32" fn GetModuleHandleW(?[*:0]const u16) callconv(.winapi) usize;
     extern "kernel32" fn GetProcAddress(usize, [*:0]const u8) callconv(.winapi) usize;
     extern "kernel32" fn LoadLibraryExW([*:0]const u16, usize, u32) callconv(.winapi) usize;
@@ -84,8 +82,6 @@ var invalid = false;
 var confirm_hub = false;
 var address: [16:0]u8 = @splat(0);
 var normal_font: usize = 0;
-var font_registration: usize = 0;
-const font_bytes = @embedFile("assets/fonts/RussoOne-Regular.ttf");
 var large_font: usize = 0;
 var hint_font: usize = 0;
 var scale: f32 = 1;
@@ -281,11 +277,6 @@ fn releaseFonts() void {
     large_font = 0;
 }
 fn fonts(device: usize) bool {
-    if (font_registration == 0) {
-        var count: u32 = 0;
-        font_registration = api.AddFontMemResourceEx(@intFromPtr(font_bytes.ptr), font_bytes.len, 0, &count);
-        if (font_registration == 0) return false;
-    }
     if (normal_font != 0 and @abs(font_scale - scale) > 0.01) releaseFonts();
     if (normal_font != 0) return true;
     const library = api.GetModuleHandleW(wide("d3dx9_41.dll"));
@@ -294,19 +285,19 @@ fn fonts(device: usize) bool {
     if (entry == 0) return false;
     const Create = *const fn (usize, i32, u32, u32, u32, i32, u32, u32, u32, u32, [*:0]const u16, *usize) callconv(.winapi) i32;
     const create: Create = @ptrFromInt(entry);
-    if (create(device, @intFromFloat(@max(1, 30 * scale)), 0, 400, 1, 0, 1, 0, 4, 0, wide("Russo One"), &normal_font) < 0) return false;
-    if (create(device, @intFromFloat(@max(1, 42 * scale)), 0, 400, 1, 0, 1, 0, 4, 0, wide("Russo One"), &large_font) < 0) {
+    if (create(device, @intFromFloat(@max(1, 29 * scale)), 0, 600, 1, 0, 1, 0, 4, 0, wide("Segoe UI"), &normal_font) < 0) return false;
+    if (create(device, @intFromFloat(@max(1, 44 * scale)), 0, 600, 1, 0, 1, 0, 4, 0, wide("Bahnschrift"), &large_font) < 0) {
         releaseFonts();
         return false;
     }
-    if (create(device, @intFromFloat(@max(1, 22 * scale)), 0, 400, 1, 0, 1, 0, 4, 0, wide("Russo One"), &hint_font) < 0) {
+    if (create(device, @intFromFloat(@max(1, 23 * scale)), 0, 400, 1, 0, 1, 0, 4, 0, wide("Segoe UI"), &hint_font) < 0) {
         releaseFonts();
         return false;
     }
     font_scale = scale;
     return true;
 }
-fn paint(value: [*:0]const u16, r: Bounds, alpha: f32, color: u32, large: bool, shift: f32) void {
+fn paint(value: [*:0]const u16, r: Bounds, alpha: f32, color: u32, large: bool, shift: f32, left: bool) void {
     if (alpha < 0.005) return;
     var font = if (large) large_font else if (r.h <= 30) hint_font else normal_font;
     const Draw = *const fn (usize, usize, [*:0]const u16, i32, *Rect, u32, u32) callconv(.winapi) i32;
@@ -317,10 +308,10 @@ fn paint(value: [*:0]const u16, r: Bounds, alpha: f32, color: u32, large: bool, 
     }
     var rect = Rect{ .left = @intFromFloat(ox + (r.x + shift) * scale), .top = @intFromFloat(oy + r.y * scale), .right = @intFromFloat(ox + (r.x + r.w + shift) * scale), .bottom = @intFromFloat(oy + (r.y + r.h) * scale) };
     const a: u32 = @intFromFloat(@min(1, alpha) * 255);
-    _ = com.method(Draw, font, 15)(font, 0, value, -1, &rect, 0x25, (a << 24) | (color & 0xffffff));
+    _ = com.method(Draw, font, 15)(font, 0, value, -1, &rect, if (left) 0x24 else 0x25, (a << 24) | (color & 0xffffff));
 }
 fn label(value: [*:0]const u16, r: Bounds, alpha: f32, color: u32, large: bool, shift: f32) void {
-    paint(value, r, alpha, color, large, shift);
+    paint(value, r, alpha, color, large, shift, false);
 }
 fn textRect(r: [4]i32) Bounds {
     return .{ .x = @floatFromInt(r[0]), .y = @floatFromInt(r[1]), .w = @floatFromInt(r[2]), .h = @floatFromInt(r[3]) };
@@ -332,7 +323,7 @@ fn key(value: [*:0]const u16, id: i32, pane: u32, alpha: f32, large: bool) void 
     const padding: f32 = if (fixed or (id >= 3 and id <= 5)) 6 else 16;
     r.x += padding;
     r.w -= padding * 2;
-    paint(value, r, alpha, 0xffedf6ff, large, if (fixed) 0 else contentShift(pane));
+    paint(value, r, alpha, 0xffedf6ff, large, if (fixed) 0 else contentShift(pane), false);
 }
 fn advance() void {
     const player = camera_selected();
@@ -464,6 +455,7 @@ fn pollPads() void {
 
 pub export fn coop_draw(device: usize, _: *const [2]Hud) void {
     pollPads();
+    audio.connectionStatus(lan_status() == 3);
     if (!opened) return;
     if (saved_host_wait) {
         const status = lan_status();
@@ -483,8 +475,8 @@ pub export fn coop_draw(device: usize, _: *const [2]Hud) void {
     ox = (@as(f32, @floatFromInt(vp.width)) - 1280 * scale) / 2;
     oy = (@as(f32, @floatFromInt(vp.height)) - 720 * scale) / 2 + (1 - opening) * 8 * scale;
     if (!fonts(device)) return;
-    scene.draw(device, vp.width, vp.height, scale, ox, oy, .{ .hovered = hovered, .pressed = pressed, .focused = focused, .camera = camera_selected(), .lan = lan_status(), .hub = game_can_return_to_hub() != 0, .address_invalid = invalid, .fault = game_sync_restart_required() != 0, .view = view, .weights = weights, .opening = opening, .sound_enabled = audio.enabled, .keypad = if (editing_ip) layout.keypad_first + digit else null, .gamepad = gamepad });
-    label(wide("Network Co-op"), textRect(.{ 224, 106, 832, 60 }), opening, 0xffedf6ff, true, 0);
+    scene.draw(device, vp.width, vp.height, scale, ox, oy, .{ .hovered = hovered, .pressed = pressed, .focused = focused, .camera = camera_selected(), .lan = lan_status(), .hub = game_can_return_to_hub() != 0, .address_invalid = invalid, .fault = game_sync_restart_required() != 0, .view = view, .weights = weights, .opening = opening, .sound_enabled = audio.enabled, .keypad = if (editing_ip) layout.keypad_first + digit else null, .gamepad = gamepad, .time = if (reduced) 0 else api.GetTickCount() });
+    paint(wide("Network Co-op"), textRect(.{ 186, 107, 832, 57 }), opening, 0xffedf6ff, true, 0, true);
     key(wide("×"), 6, 0, opening, true);
     key(wide("Settings"), 7, 0, opening, false);
     key(wide("GitHub"), 11, 0, opening, false);
@@ -498,9 +490,10 @@ pub export fn coop_draw(device: usize, _: *const [2]Hud) void {
                 const titles = [_][*:0]const u16{ wide("Create game"), wide("Connect") };
                 const details = [_][*:0]const u16{ wide("Host a LAN session"), wide("Join using the host IP") };
                 for (titles, details, 1..) |title, detail, id| {
-                    const r = bounds(@intCast(id), pane);
-                    label(title, .{ .x = r.x + 14, .y = r.y + 37, .w = r.w - 28, .h = 44 }, a, 0xffedf6ff, true, shift);
-                    label(detail, .{ .x = r.x + 14, .y = r.y + 86, .w = r.w - 28, .h = 29 }, a, 0xffd3e3ef, false, shift);
+                    var r = bounds(@intCast(id), pane);
+                    if (pressed == id and hovered == id) r.y += 2;
+                    paint(title, .{ .x = r.x + 27, .y = r.y + 18, .w = r.w - 78, .h = 43 }, a, 0xffedf6ff, true, shift, true);
+                    paint(detail, .{ .x = r.x + 28, .y = r.y + 65, .w = r.w - 79, .h = 26 }, a, 0xffb9cbd5, false, shift, true);
                 }
             },
             1 => {
@@ -599,12 +592,10 @@ pub export fn coop_toggle() void {
 }
 pub export fn coop_release_fonts() void {
     releaseFonts();
-    if (font_registration != 0) {
-        _ = api.RemoveFontMemResourceEx(font_registration);
-        font_registration = 0;
-    }
+    @import("overlay_signal.zig").releaseDevice();
 }
 pub export fn coop_fonts_lost() void {
+    @import("overlay_signal.zig").releaseDevice();
     for ([_]usize{ normal_font, large_font, hint_font }) |f| if (f != 0) {
         _ = com.method(*const fn (usize) callconv(.winapi) i32, f, 16)(f);
     };
