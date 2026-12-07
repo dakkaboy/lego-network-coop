@@ -5,8 +5,10 @@ const p = @import("protocol.zig");
 const state = @import("lan_state.zig");
 const ws = @import("winsock.zig");
 const threads = @import("threading.zig");
+const arena = @import("arena_preload.zig");
 const port: u16 = if (@hasDecl(root, "lan_port")) root.lan_port else 32510;
-pub const hello = [_]u8{ 'L', 'S', 'W', '3', 'L', 'A', 'N', p.SYNC_PROTOCOL_VERSION, 0x71, 0x6f, 0x83, 0x6d, 0xa4, 0x89, 0x82, 0x30, 0x46, 0x4e, 0x72, 0xe7, 0x6f, 0x59, 0x35, 0xc7, 0x38, 0xb3, 0xbd, 0x35, 0x17, 0x7a, 0x91, 0x02, 0x0e, 0x3b, 0x08, 0xfe, 0x34, 0x61, 0xa9, 0xe0 };
+// Byte 8 distinguishes the streamed cinematic transport from the 0.1.4 envelope.
+pub const hello = [_]u8{ 'L', 'S', 'W', '3', 'L', 'A', 'N', p.SYNC_PROTOCOL_VERSION, 0x72, 0x6f, 0x83, 0x6d, 0xa4, 0x89, 0x82, 0x30, 0x46, 0x4e, 0x72, 0xe7, 0x6f, 0x59, 0x35, 0xc7, 0x38, 0xb3, 0xbd, 0x35, 0x17, 0x7a, 0x91, 0x02, 0x0e, 0x3b, 0x08, 0xfe, 0x34, 0x61, 0xa9, 0xe0 };
 const Request = struct { host: bool, loopback_only: bool, port: u16, generation: u32, address: [64]u8 };
 const Header = extern struct { magic: u32 = 0x334e414c, kind: u32, size: u32 };
 extern "kernel32" fn GetProcessHeap() callconv(.winapi) usize;
@@ -108,6 +110,8 @@ fn exchange(socket: usize, ticket: u32, host: bool) bool {
             sent_ack = own.ack;
         }
         if (state.takeProfile(ticket, profile) and !packet(socket, 3, std.mem.asBytes(profile), ticket)) return false;
+        var cinematic: arena.Tick = undefined;
+        if (state.takeCinematic(ticket, &cinematic) and !packet(socket, 4, std.mem.asBytes(&cinematic), ticket)) return false;
         if (state.takeFrame(ticket, frame)) {
             const length = sync_frame_encode(frame, wire, wire.len);
             if (length == 0) return fail(10022);
@@ -121,10 +125,15 @@ fn exchange(socket: usize, ticket: u32, host: bool) bool {
         if (available == 0) continue;
         var header: Header = undefined;
         if (!transfer(socket, std.mem.asBytes(&header), false, ticket)) return false;
-        if (header.magic != 0x334e414c or (header.kind != 1 and header.kind != 2 and header.kind != 3) or
+        if (header.magic != 0x334e414c or header.kind < 1 or header.kind > 4 or
+            (header.kind == 4 and (host or header.size != @sizeOf(arena.Tick))) or
             (header.kind == 1 and header.size != @sizeOf(state.Peer)) or (header.kind == 3 and header.size != @sizeOf(p.SyncProfile)) or
             (header.kind == 2 and (header.size < @offsetOf(p.SyncFrame, "actors") or header.size > @sizeOf(p.SyncFrame)))) return fail(10043);
         switch (header.kind) {
+            4 => {
+                if (!transfer(socket, std.mem.asBytes(&cinematic), false, ticket)) return false;
+                if (!state.receiveCinematic(ticket, &cinematic)) return fail(10022);
+            },
             1 => {
                 var peer: state.Peer = undefined;
                 if (!transfer(socket, std.mem.asBytes(&peer), false, ticket)) return false;

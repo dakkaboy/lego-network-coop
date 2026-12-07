@@ -118,6 +118,9 @@ pub fn previewView(next: u32) void {
 pub fn previewSnapshot() struct { view: u32, opening: f32, focus: i32, invalid: bool, menu: bool, sound: bool, gamepad: bool, audio_failures: u32, weights: [4]f32 } {
     return .{ .view = view, .opening = opening, .focus = focused, .invalid = invalid, .menu = opened, .sound = audio.enabled, .gamepad = gamepad, .audio_failures = audio.diagnostics.failures, .weights = weights };
 }
+pub fn menuVisible() bool {
+    return opened;
+}
 pub fn settled() bool {
     return opening > 0.995 and weights[view] > 0.995;
 }

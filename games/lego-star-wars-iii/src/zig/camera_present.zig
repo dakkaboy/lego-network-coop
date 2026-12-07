@@ -3,6 +3,7 @@ const s = @import("camera_state.zig");
 const gpu = @import("camera_gpu.zig");
 const observe = @import("camera_observe.zig");
 const order = @import("camera_order.zig");
+const preload = @import("preload_presentation.zig");
 const com = @import("com.zig");
 const log = @import("camera_log.zig").line;
 var rate_started: u32 = 0;
@@ -16,6 +17,7 @@ var draw_extent: [2]u32 = .{ 0, 0 };
 var color_clears: u32 = 0;
 var hub_scene_presented = false;
 pub export var clonewars_hub_portrait_frames_held: u32 = 0;
+pub export var clonewars_cinematic_frames_held: u32 = 0;
 
 pub fn viewportChanged(device: usize, viewport: *const s.Viewport) void {
     if (device != s.game_device or !s.background_capture) return;
@@ -50,8 +52,8 @@ fn holdPortraitFrame(device: usize) bool {
     return hold;
 }
 
-fn addedWork(device: usize, frame_held: bool) void {
-    if (device != s.game_device) return;
+fn addedWork(device: usize, portrait: bool, repeat_scene: bool) bool {
+    if (device != s.game_device) return false;
     s.clonewars_camera_threads[0] = s.win.GetCurrentThreadId();
     s.network_window_update();
     if (comptime @hasDecl(@import("root"), "native_title")) @import("root").native_title.update();
@@ -60,8 +62,17 @@ fn addedWork(device: usize, frame_held: bool) void {
         if (s.background_capture) @import("root").background_loopback.update();
     }
     s.game_sync_inspect();
-    if (!frame_held) drawFrame(device);
+    if (!portrait) drawFrame(device);
+    // Poll input and draw an opened co-op menu even while the world waits.
+    const hold = portrait or (repeat_scene and !menuVisible());
+    if (!hold) s.capture_frame(device);
     waitForNextFrame();
+    return hold;
+}
+
+fn menuVisible() bool {
+    if (comptime @hasDecl(@import("root"), "native_title")) return @import("overlay.zig").menuVisible();
+    return false;
 }
 
 fn drawFrame(device: usize) void {
@@ -103,7 +114,6 @@ fn drawFrame(device: usize) void {
         _ = gpu.apply(saved);
         gpu.release(saved);
     }
-    s.capture_frame(device);
 }
 
 fn waitForNextFrame() void {
@@ -131,17 +141,35 @@ pub fn present(device: usize, source: ?*const s.Rect, destination: ?*const s.Rec
     var machine: s.Machine = undefined;
     machine.capture();
     const main_device = device == s.game_device;
-    const hold = s.background_capture and main_device and source == null and destination == null and
-        window == 0 and dirty == 0 and holdPortraitFrame(device);
-    addedWork(device, hold);
+    const standard = main_device and source == null and destination == null and window == 0 and dirty == 0;
+    const portrait = standard and s.background_capture and holdPortraitFrame(device);
+    const submission = if (standard) preload.pending else null;
+    const scene_live = if (submission) |entry| s.lan_status() == 3 and
+        s.game_current_level() == entry.scene.level and s.load(usize, 0xfb4a20) == entry.scene.world and
+        s.load(usize, 0xfb2e60) == entry.scene.root and s.readable(entry.scene.root, 0x1b7c) and
+        (s.load(u32, entry.scene.root + 0x1b78) == 13 or (entry.scene.level == 12 and s.load(u32, entry.scene.root + 0x1b78) == 14)) and
+        s.load(i32, 0xe6e61c) < 0 else false;
+    const repeat_scene = scene_live and preload.overlapsDisplayed(submission.?) and
+        com.method(*const fn (usize) callconv(.winapi) i32, device, 3)(device) == 0;
+    const hold = addedWork(device, portrait, repeat_scene);
     if (main_device) {
         draw_extent = .{ 0, 0 };
         color_clears = 0;
+        preload.pending = null;
+        if (!hold) {
+            preload.submitted = if (scene_live and submission.?.stage != .waiting and !menuVisible()) submission.?.scene else null;
+            preload.displayed = if (preload.submitted != null and submission.?.stage == .completed) preload.submitted else null;
+        }
     }
-    if (hold) clonewars_hub_portrait_frames_held +%= 1;
+    if (portrait) clonewars_hub_portrait_frames_held +%= 1 else if (hold) clonewars_cinematic_frames_held +%= 1;
     machine.restore();
     if (hold) return 0;
-    return s.original_present(device, source, destination, window, dirty);
+    const result = s.original_present(device, source, destination, window, dirty);
+    if (main_device and result < 0) {
+        preload.displayed = null;
+        preload.submitted = null;
+    }
+    return result;
 }
 pub fn reset(device: usize, parameters: usize) callconv(.winapi) i32 {
     var machine: s.Machine = undefined;
@@ -150,6 +178,9 @@ pub fn reset(device: usize, parameters: usize) callconv(.winapi) i32 {
     draw_extent = .{ 0, 0 };
     color_clears = 0;
     hub_scene_presented = false;
+    preload.displayed = null;
+    preload.submitted = null;
+    preload.pending = null;
     order.reset();
     s.capture_reset();
     gpu.releaseTraceSurfaces();
@@ -180,6 +211,9 @@ pub fn install() void {
     const device = s.load(usize, 0xf925d4);
     if (device == 0 or !s.readable(device, 4)) return;
     if (s.game_device != 0 and device != s.game_device) {
+        preload.displayed = null;
+        preload.submitted = null;
+        preload.pending = null;
         order.reset();
         s.capture_reset();
         s.coop_release_fonts();

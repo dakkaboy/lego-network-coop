@@ -309,11 +309,15 @@ pub fn main() void {
         check(@src(), order.depth == 0 and !order.presentationReady(parent));
         check(@src(), std.mem.eql(usize, &load([2]usize, parent + 0xf24), &views));
     }
-    for (0..5) |mutation| {
+    for (0..6) |mutation| {
         prepare(2);
         enter(&bridge);
         check(@src(), scope(&bridge).swapped != 0);
         nativePrepare();
+        const first_hud = 0xeb8390 + 0x14f0;
+        const last_hud = first_hud + 0x14f0;
+        store(usize, last_hud + 0x40, 0x7560b0);
+        store(usize, last_hud + 0x64, views[0]);
         var old: u32 = 0;
         switch (mutation) {
             0 => store(usize, parent + 0xf2c, 0),
@@ -321,9 +325,12 @@ pub fn main() void {
             2 => store(usize, views[0] + 0x28, backgrounds[1]),
             3 => check(@src(), win.VirtualProtect(backgrounds[0], 0xac, 1, &old) != 0),
             4 => store(usize, parent + 0xc, parent),
+            5 => store(u8, 0xfbc161, 1),
             else => unreachable,
         }
         order.camera_order_leave(&bridge, 0);
+        if (mutation == 5) store(u8, 0xfbc161, 0);
+        check(@src(), load(usize, last_hud + 0x40) == 0x7560b0 and load(usize, last_hud + 0x64) == views[0] and load(usize, first_hud + 0x40) == 0);
         check(@src(), std.mem.eql(usize, &load([2]usize, parent + 0xf24), &views) and order.depth == 0 and !order.presentationReady(parent));
         if (mutation == 3) check(@src(), win.VirtualProtect(backgrounds[0], 0xac, 4, &old) != 0);
     }

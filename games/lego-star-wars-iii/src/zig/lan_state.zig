@@ -1,6 +1,8 @@
 const std = @import("std");
 const p = @import("protocol.zig");
 const t = @import("threading.zig");
+const equal = @import("validation.zig").equal;
+const arena = @import("arena_preload.zig");
 extern fn preload_input_valid(?*const p.SyncPreloadInput) c_int;
 extern fn preload_receipt_valid(?*const p.SyncPreloadReceipt) c_int;
 extern fn preload_world_ready_valid(?*const p.SyncWorldReady) c_int;
@@ -44,6 +46,9 @@ var inbound: Queue = .{ .allocator = std.heap.c_allocator };
 var own_profile: p.SyncProfile = std.mem.zeroes(p.SyncProfile);
 var peer_profile: p.SyncProfile = std.mem.zeroes(p.SyncProfile);
 var own_profile_pending = false;
+var preload_publication_pending = false;
+var cinematic_queue: arena.Queue = .{};
+var applying_cinematic = false;
 var peer_profile_pending = false;
 pub const Invalidator = *const fn (u32, usize) callconv(.c) void;
 var session_invalidator: ?Invalidator = null;
@@ -89,6 +94,9 @@ pub export fn lan_clear_frames() void {
     clearFrames();
 }
 fn resetPreload() void {
+    cinematic_queue = .{};
+    applying_cinematic = false;
+    preload_publication_pending = true;
     local_state.preload = preload();
     local_state.preload_receipt = std.mem.zeroes(p.SyncPreloadReceipt);
     local_state.preload_seal = 0;
@@ -124,9 +132,10 @@ pub fn publicationSnapshot(ticket: u32, own: *Peer, heartbeat: bool, sent_epoch:
     lock();
     defer unlock();
     if (!active(ticket)) return -1;
-    if (!heartbeat and (local_state.ack == 0 or (local_state.epoch == sent_epoch and local_state.ack == sent_ack))) return 0;
+    if (!heartbeat and !preload_publication_pending and (local_state.ack == 0 or (local_state.epoch == sent_epoch and local_state.ack == sent_ack))) return 0;
     own.* = local_state;
     own.level = local_level;
+    preload_publication_pending = false;
     local_state.input.pressed = 0;
     return 1;
 }
@@ -168,6 +177,8 @@ pub export fn lan_peer_ready() c_int {
 pub export fn lan_invalidate_world_ready() void {
     lock();
     defer unlock();
+    if (local_state.world_ready.epoch == 0) return;
+    preload_publication_pending = true;
     local_state.world_ready = worldReady();
 }
 pub export fn lan_publish_world_ready(value: ?*const p.SyncWorldReady) c_int {
@@ -176,7 +187,10 @@ pub export fn lan_publish_world_ready(value: ?*const p.SyncWorldReady) c_int {
     lock();
     defer unlock();
     if (status != 3 or local_state.epoch != ready.epoch or local_state.level != ready.level) return 0;
-    local_state.world_ready = ready.*;
+    if (!equal(&local_state.world_ready, ready)) {
+        local_state.world_ready = ready.*;
+        preload_publication_pending = true;
+    }
     return 1;
 }
 pub export fn lan_remote_world_ready(epoch: u32, level: i32, output: ?*p.SyncWorldReady) c_int {
@@ -194,20 +208,27 @@ pub export fn lan_publish_preload(value: ?*const p.SyncPreloadInput) c_int {
     lock();
     defer unlock();
     const ready = &local_state.world_ready;
+    const streaming = arena.cinematic(input.level, input.root_phase) and local_state.preload.serial != 0 and
+        arena.cinematic(local_state.preload.level, local_state.preload.root_phase);
     if (lan_is_host() == 0 or status != 3 or local_state.epoch != input.epoch or local_state.level != input.level or peer_state.epoch != input.epoch or peer_state.level != input.level or
-        preload_world_ready_matches(ready, &peer_state.world_ready) == 0 or ready.epoch != input.epoch or ready.level != input.level or ready.completed_serial == 0xffffffff or ready.completed_serial + 1 != input.serial or ready.root_phase != input.root_phase) return 0;
-    local_state.preload = input.*;
+        (!streaming and preload_world_ready_matches(ready, &peer_state.world_ready) == 0) or ready.epoch != input.epoch or ready.level != input.level or ready.completed_serial == 0xffffffff or ready.completed_serial + 1 != input.serial or ready.root_phase != input.root_phase) return 0;
+    if (!equal(&local_state.preload, input)) {
+        local_state.preload = input.*;
+        if (!arena.cinematic(input.level, input.root_phase)) preload_publication_pending = true;
+    }
     return 1;
 }
 pub export fn lan_receive_preload(epoch: u32, level: i32, output: ?*p.SyncPreloadInput) c_int {
     const out = output orelse return 0;
     lock();
     defer unlock();
-    const source = &peer_state.preload;
     const ready = &local_state.world_ready;
+    const streaming = arena.cinematic(level, ready.root_phase);
+    const source = if (streaming) &(cinematic_queue.first() orelse return 0).input else &peer_state.preload;
     if (lan_is_host() != 0 or status != 3 or peer_state.epoch != epoch or source.epoch != epoch or source.level != level or preload_input_valid(source) == 0 or
         ready.epoch != epoch or ready.level != level or ready.completed_serial == 0xffffffff or ready.completed_serial + 1 != source.serial or ready.root_phase != source.root_phase) return 0;
     out.* = source.*;
+    applying_cinematic = streaming;
     return 1;
 }
 pub export fn lan_publish_preload_receipt(epoch: u32, level: i32, value: ?*const p.SyncPreloadReceipt) c_int {
@@ -215,9 +236,21 @@ pub export fn lan_publish_preload_receipt(epoch: u32, level: i32, value: ?*const
     const receipt = value.?;
     lock();
     defer unlock();
-    const source = if (lan_is_host() != 0) &local_state.preload else &peer_state.preload;
+    const host = lan_is_host() != 0;
+    const tick = if (!host and applying_cinematic) cinematic_queue.first() orelse return 0 else null;
+    const source = if (host) &local_state.preload else if (tick) |v| &v.input else &peer_state.preload;
     if (status != 3 or local_state.epoch != epoch or local_state.level != level or source.epoch != epoch or source.level != level or source.serial != receipt.serial) return 0;
-    local_state.preload_receipt = receipt.*;
+    if (!equal(&local_state.preload_receipt, receipt)) {
+        if (tick) |v| {
+            if (!equal(&v.receipt, receipt)) return 0;
+            cinematic_queue.pop();
+            applying_cinematic = false;
+        } else if (host and arena.cinematic(source.level, source.root_phase)) {
+            if (!cinematic_queue.push(source, receipt)) return 0;
+        }
+        local_state.preload_receipt = receipt.*;
+        preload_publication_pending = true;
+    }
     return 1;
 }
 pub export fn lan_remote_preload_receipt(epoch: u32, level: i32, output: ?*p.SyncPreloadReceipt) c_int {
@@ -225,8 +258,26 @@ pub export fn lan_remote_preload_receipt(epoch: u32, level: i32, output: ?*p.Syn
     lock();
     defer unlock();
     if (status != 3 or peer_state.epoch != epoch or peer_state.level != level or preload_receipt_valid(&peer_state.preload_receipt) == 0) return 0;
-    out.* = peer_state.preload_receipt;
+    out.* = if (applying_cinematic) (cinematic_queue.first() orelse return 0).receipt else peer_state.preload_receipt;
     return 1;
+}
+pub fn takeCinematic(ticket: u32, output: *arena.Tick) bool {
+    lock();
+    defer unlock();
+    if (!active(ticket) or host_role == 0) return false;
+    output.* = (cinematic_queue.first() orelse return false).*;
+    cinematic_queue.pop();
+    return true;
+}
+pub fn receiveCinematic(ticket: u32, value: *const arena.Tick) bool {
+    if (!arena.cinematic(value.input.level, value.input.root_phase) or value.input.epoch == 0 or
+        preload_input_valid(&value.input) == 0 or preload_receipt_valid(&value.receipt) == 0 or value.input.serial != value.receipt.serial) return false;
+    lock();
+    defer unlock();
+    if (!active(ticket) or host_role != 0 or local_state.epoch != value.input.epoch or local_state.level != value.input.level) return false;
+    const previous = if (cinematic_queue.len == 0) local_state.preload_receipt.serial else cinematic_queue.ticks[(cinematic_queue.head + cinematic_queue.len - 1) % arena.capacity].input.serial;
+    if (previous == 0xffffffff or value.input.serial != previous + 1) return false;
+    return cinematic_queue.push(&value.input, &value.receipt);
 }
 pub export fn lan_publish_preload_seal(epoch: u32, level: i32, serial: u32) c_int {
     if (serial == 0) return 0;
@@ -237,7 +288,10 @@ pub export fn lan_publish_preload_seal(epoch: u32, level: i32, serial: u32) c_in
     if (lan_is_host() == 0 or status != 3 or local_state.epoch != epoch or local_state.level != level or peer_state.epoch != epoch or peer_state.level != level or
         receipt.serial != serial or peer_state.preload_receipt.serial != serial or !std.mem.eql(u8, std.mem.asBytes(receipt), std.mem.asBytes(&peer_state.preload_receipt)) or
         preload_world_roster_matches(ready, &peer_state.world_ready) == 0 or ready.completed_serial != serial or receipt.end_phase != ready.root_phase or (ready.root_phase != 0xd and ready.root_phase != 0xe)) return 0;
-    local_state.preload_seal = serial;
+    if (local_state.preload_seal != serial) {
+        local_state.preload_seal = serial;
+        preload_publication_pending = true;
+    }
     return 1;
 }
 pub export fn lan_remote_preload_seal(epoch: u32, level: i32) u32 {
@@ -407,6 +461,9 @@ pub fn reset(host: bool) void {
     @atomicStore(u32, &ping_us, 0, .seq_cst);
     clearFrames();
     local_state = .{};
+    cinematic_queue = .{};
+    applying_cinematic = false;
+    preload_publication_pending = false;
     peer_state = .{};
     own_profile_pending = false;
     peer_profile_pending = false;

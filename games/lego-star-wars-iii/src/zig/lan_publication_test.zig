@@ -103,6 +103,8 @@ pub fn main() void {
     s.status = 3;
     s.host_role = 1;
     s.lan_publish_transition(6, 7, 0);
+    var own: s.Peer = undefined;
+    check(s.publicationSnapshot(1, &own, true, 6, 0) == 1);
     var source = input(6, 7, 0xd);
     source.rng_game = 0xffffffff;
     source.rng_engine = 0xffffffff;
@@ -110,13 +112,22 @@ pub fn main() void {
     var observed_world = ready(0, -1, 0, 0);
     check(s.lan_publish_preload(&source) == 0);
     check(s.lan_publish_world_ready(&world) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 1 and own.world_ready.epoch == 6);
+    check(s.lan_publish_world_ready(&world) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 0);
     check(s.lan_publish_preload(&source) == 0);
     s.peer_state = .{ .epoch = 6, .level = 7, .world_ready = world };
     check(s.lan_remote_world_ready(6, 7, &observed_world) == 1 and @import("validation.zig").equal(&world, &observed_world));
     check(s.lan_publish_preload(&source) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 1 and own.preload.serial == 1);
+    check(s.lan_publish_preload(&source) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 0);
     var receipt = receiptValue(2, 0xe);
     var observed = std.mem.zeroes(p.SyncPreloadReceipt);
     check(s.lan_publish_preload_receipt(6, 7, &receipt) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 1 and own.preload_receipt.world_calls == 2);
+    check(s.lan_publish_preload_receipt(6, 7, &receipt) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 0);
     check(s.lan_publish_preload_seal(6, 7, 1) == 0);
     s.peer_state = .{ .epoch = 6, .level = 7, .preload_receipt = receipt, .world_ready = world };
     check(s.lan_remote_preload_receipt(6, 7, &observed) == 1);
@@ -129,6 +140,13 @@ pub fn main() void {
     s.peer_state.world_ready = world;
     check(s.lan_publish_preload_seal(6, 7, 1) == 1);
     check(s.local_state.preload_seal == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 1 and own.preload_seal == 1 and own.world_ready.completed_serial == 1);
+    check(s.lan_publish_preload_seal(6, 7, 1) == 1);
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 0);
+    s.lan_invalidate_world_ready();
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 1 and own.world_ready.epoch == 0);
+    s.lan_invalidate_world_ready();
+    check(s.publicationSnapshot(1, &own, false, 6, 0) == 0);
     s.lan_publish_transition(7, 7, 0);
     check(s.local_state.preload.epoch == 0 and s.local_state.preload_receipt.serial == 0 and s.local_state.preload_seal == 0);
     check(s.local_state.world_ready.epoch == 0 and s.local_state.world_ready.level == -1);
@@ -183,6 +201,54 @@ pub fn main() void {
         check(s.local_state.preload_seal == 0);
         check(s.lan_publish_preload_seal(epoch, 7, 1) == 1 and s.local_state.preload_seal == 1);
     }
+    const arena = @import("arena_preload.zig");
+    var clips: [arena.capacity]arena.Tick = undefined;
+    s.lan_publish_transition(50, 12, 0);
+    world = ready(50, 12, 13, 0);
+    s.peer_state = .{ .epoch = 50, .level = 12, .world_ready = world };
+    for (&clips, 0..) |*clip, index| {
+        world.completed_serial = @intCast(index);
+        source = input(50, 12, 13);
+        source.serial = world.completed_serial + 1;
+        source.rng_game = source.serial * 17;
+        receipt = receiptValue(1, if (source.serial == clips.len) 14 else 13);
+        receipt.serial = source.serial;
+        check(s.lan_publish_world_ready(&world) == 1);
+        check(s.lan_publish_preload(&source) == 1);
+        check(s.lan_publish_preload_receipt(50, 12, &receipt) == 1);
+        check(s.takeCinematic(1, clip) and clip.input.rng_game == source.rng_game and clip.receipt.serial == source.serial);
+        check(!s.takeCinematic(1, clip));
+    }
+    // The host's phase-14 input requires the guest's exact readiness again.
+    world.root_phase = 14;
+    world.completed_serial = clips.len;
+    source.root_phase = 14;
+    source.serial = clips.len + 1;
+    check(s.lan_publish_world_ready(&world) == 1 and s.lan_publish_preload(&source) == 0);
+    s.peer_state.world_ready = world;
+    check(s.lan_publish_preload(&source) == 1);
+    s.host_role = 0;
+    s.lan_publish_transition(51, 12, 0);
+    s.peer_state = .{ .epoch = 51, .level = 12 };
+    for (&clips) |*clip| clip.input.epoch = 51;
+    check(!s.receiveCinematic(1, &clips[1]));
+    for (&clips) |*clip| check(s.receiveCinematic(1, clip));
+    var extra = clips[clips.len - 1];
+    extra.input.serial += 1;
+    extra.receipt.serial += 1;
+    check(!s.receiveCinematic(1, &extra));
+    for (&clips, 0..) |*clip, index| {
+        world = ready(51, 12, 13, @intCast(index));
+        check(s.lan_publish_world_ready(&world) == 1 and s.lan_receive_preload(51, 12, &source) == 1);
+        check(source.rng_game == clip.input.rng_game and source.serial == clip.input.serial);
+        check(s.lan_remote_preload_receipt(51, 12, &observed) == 1 and observed.end_phase == clip.receipt.end_phase);
+        var wrong = clip.receipt;
+        wrong.world_calls += 1;
+        check(s.lan_publish_preload_receipt(51, 12, &wrong) == 0);
+        check(s.lan_publish_preload_receipt(51, 12, &clip.receipt) == 1);
+        check(!s.receiveCinematic(1, clip));
+    }
+    check(s.lan_receive_preload(51, 12, &source) == 0);
     const allocator = std.heap.page_allocator;
     const frame = allocator.create(p.SyncFrame) catch unreachable;
     defer allocator.destroy(frame);
@@ -204,7 +270,6 @@ pub fn main() void {
     check(s.lan_receive_frame(frame) == 1 and frame.epoch == s.local_state.epoch);
     check(s.lan_receive_frame(frame) == 0);
     check(s.sessionInbound(2, frame) == 0);
-    var own: s.Peer = undefined;
     s.lan_publish_ack(19);
     check(s.publicationSnapshot(1, &own, false, s.local_state.epoch, 18) == 1);
     check(s.publicationSnapshot(1, &own, false, s.local_state.epoch, 19) == 0);

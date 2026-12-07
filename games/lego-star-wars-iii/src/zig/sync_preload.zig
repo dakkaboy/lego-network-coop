@@ -5,6 +5,22 @@ const authority = @import("sync_authority.zig");
 const platform = @import("sync_platform.zig");
 const load = s.load;
 const store = s.store;
+const presentation = @import("preload_presentation.zig");
+const arena = @import("arena_preload.zig");
+pub fn recordPresentation(stage: presentation.Stage) void {
+    const root = load(usize, 0xfb2e60);
+    const serial = if (stage == .admitted) s.preload.input.serial else s.preload.applied.serial;
+    if (serial == 0 or s.fault != 0 or @atomicLoad(u32, &s.reject_bits, .seq_cst) != 0 or
+        !s.valid(root, 0x1b7c) or load(i32, 0xe6e61c) >= 0 or
+        s.preload.world != load(usize, 0xfb4a20) or s.preload.epoch != s.interval.epoch or
+        s.preload.session != api.lan_session_serial() or s.preload.level != api.game_current_level()) return;
+    const scene = presentation.Scene{ .session = s.preload.session, .epoch = s.preload.epoch, .level = s.preload.level, .world = s.preload.world, .root = root, .serial = serial };
+    const phase = load(u32, root + 0x1b78);
+    if (phase == 14 and presentation.arenaHandoff(scene)) {
+        if (s.preload.sealed_serial != 0 and (stage != .waiting or s.preload.sealed_serial != serial)) return;
+    } else if (phase != 13 or s.preload.sealed_serial != 0) return;
+    presentation.record(scene, stage);
+}
 pub fn candidate(level: i32, phase: u32) bool {
     return api.preload_stage_eligible(phase, level, load(i32, 0xe6e61c), api.game_network_world_targeted(level), @intFromBool(authority.preloadCurrent(level))) != 0 and api.game_network_level_valid(level) != 0;
 }
@@ -187,7 +203,8 @@ pub fn loadBarrier(phase: u32, level: i32, roster_matches: *bool) bool {
     roster_matches.* = remote and api.preload_world_roster_matches(&local, &peer) != 0;
     debug[5] = if (remote) peer.completed_serial else 0xffffffff;
     debug[6] = if (remote) peer.root_phase else 0;
-    if (api.lan_is_host() != 0 and (!remote or api.preload_world_ready_matches(&local, &peer) == 0)) {
+    const streaming = arena.cinematic(level, phase) and arena.cinematic(s.preload.input.level, s.preload.input.root_phase) and s.preload.applied.serial != 0;
+    if (api.lan_is_host() != 0 and !streaming and (!remote or api.preload_world_ready_matches(&local, &peer) == 0)) {
         debug[7] +%= 1;
         return false;
     }
@@ -244,7 +261,13 @@ pub fn prepare(receiver: usize, packet: usize, ready_snapshot: u32) u32 {
             s.clonewars_preload_debug[12] +%= 1;
             return 0;
         }
-        const received = api.preload_state_peer_receipt(&s.preload, &remote);
+        // The guest verifies every streamed receipt before acknowledging it.
+        // At the end of the cinematic the ordinary exact barrier drains the window.
+        const streaming = arena.cinematic(level, phase) and arena.cinematic(s.preload.input.level, s.preload.input.root_phase);
+        const received = if (streaming and remote.serial < s.preload.applied.serial)
+            @as(c_int, @intFromBool(s.preload.applied.serial - remote.serial < arena.capacity))
+        else
+            api.preload_state_peer_receipt(&s.preload, &remote);
         if (received < 0) {
             authority.reject(31, 0);
             return 0;

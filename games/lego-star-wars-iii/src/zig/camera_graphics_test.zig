@@ -149,8 +149,9 @@ fn nativeReset(raw: usize, parameters: usize) callconv(.winapi) i32 {
 export fn lan_status() c_int {
     return 3;
 }
+var level: c_int = 3;
 export fn game_current_level() c_int {
-    return 3;
+    return level;
 }
 export fn game_sync_status() c_int {
     return 2;
@@ -323,6 +324,48 @@ pub fn main() void {
         check(@src(), installed(address(&device), null, null, 0, 0) == frame[2]);
     }
     check(@src(), present.clonewars_hub_portrait_frames_held == 1 and calls[15] == before + 2);
+    const preload = @import("preload_presentation.zig");
+    const scene = preload.Scene{ .session = 2, .epoch = 7, .level = 3, .world = view, .root = root, .serial = 11 };
+    s.store(usize, 0xfb4a20, view);
+    s.store(u32, root + 0x1b78, 13);
+    s.background_capture = false;
+    const before_cinematic = calls;
+    for ([_]preload.Stage{ .admitted, .waiting, .waiting, .admitted }, [_]i32{ 77, 0, 0, 77 }) |stage, expected| {
+        preload.record(scene, stage);
+        win.SetLastError(333);
+        check(@src(), installed(address(&device), null, null, 0, 0) == expected);
+        if (stage == .admitted) {
+            check(@src(), preload.displayed == null and preload.submitted != null);
+            preload.record(scene, .completed);
+            check(@src(), preload.displayed != null);
+        }
+    }
+    check(@src(), present.clonewars_cinematic_frames_held == 2 and calls[10] == before_cinematic[10] + 2 and
+        calls[12] == before_cinematic[12] + 4 and calls[14] == before_cinematic[14] + 4 and calls[15] == before_cinematic[15] + 2);
+    s.store(u32, root + 0x1b78, 14);
+    preload.record(scene, .waiting);
+    win.SetLastError(333);
+    check(@src(), installed(address(&device), null, null, 0, 0) == 77 and preload.displayed == null);
+    var arena_scene = scene;
+    arena_scene.level = 12;
+    level = 12;
+    check(@src(), !preload.arenaHandoff(arena_scene));
+    s.store(u32, root + 0x1b78, 13);
+    preload.record(arena_scene, .admitted);
+    // The last cinematic update enters phase 14 before presenting its fade.
+    s.store(u32, root + 0x1b78, 14);
+    win.SetLastError(333);
+    check(@src(), installed(address(&device), null, null, 0, 0) == 77);
+    preload.record(arena_scene, .completed);
+    check(@src(), preload.arenaHandoff(arena_scene));
+    for (0..2) |_| {
+        preload.record(arena_scene, .waiting);
+        win.SetLastError(333);
+        check(@src(), installed(address(&device), null, null, 0, 0) == 0);
+    }
+    // The first normal gameplay Present retires the handoff immediately.
+    win.SetLastError(333);
+    check(@src(), installed(address(&device), null, null, 0, 0) == 77 and !preload.arenaHandoff(arena_scene));
     win.SetLastError(333);
     check(@src(), present.reset(address(&device), 91) == 0 and win.GetLastError() == 444 and calls[11] == 1);
     if (s.frame_timer != 0) {

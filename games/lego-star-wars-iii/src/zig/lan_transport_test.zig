@@ -91,6 +91,31 @@ pub fn main() void {
     deadline = t.GetTickCount64() + 3000;
     while (t.state.lan_ping_us() == 0 and t.GetTickCount64() < deadline) t.sleep(1);
     check(@src(), t.state.lan_ping_us() != 0);
+    // Accept the completed cinematic update over TCP before the next heartbeat.
+    t.state.lan_publish_transition(7, 12, 0);
+    remote = .{ .epoch = 7, .level = 12 };
+    t.packet(peer, 1, std.mem.asBytes(&remote));
+    var tick = std.mem.zeroes(@import("arena_preload.zig").Tick);
+    tick.input.epoch = 7;
+    tick.input.level = 12;
+    tick.input.root_phase = 13;
+    tick.input.serial = 1;
+    tick.receipt.serial = 1;
+    tick.receipt.end_phase = 13;
+    tick.receipt.world_calls = 1;
+    t.packet(peer, 4, std.mem.asBytes(&tick));
+    var ready = std.mem.zeroes(t.p.SyncWorldReady);
+    ready.epoch = 7;
+    ready.level = 12;
+    ready.root_phase = 13;
+    check(@src(), t.state.lan_publish_world_ready(&ready) == 1);
+    var input: t.p.SyncPreloadInput = undefined;
+    deadline = t.GetTickCount64() + 3000;
+    while (t.state.lan_receive_preload(7, 12, &input) == 0) {
+        check(@src(), t.GetTickCount64() < deadline);
+        t.sleep(1);
+    }
+    check(@src(), input.serial == tick.input.serial and t.state.lan_publish_preload_receipt(7, 12, &tick.receipt) == 1);
     const serial = t.state.lan_session_serial();
     t.state.lan_stop();
     check(@src(), t.state.lan_session_serial() > serial and t.state.lan_status() == 0);

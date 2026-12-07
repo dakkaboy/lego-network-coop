@@ -138,7 +138,7 @@ pub export fn camera_order_leave(bridge: *Bridge, unwound: c_int) void {
             s.clonewars_camera_native_order_debug[2] +%= 1;
         } else s.clonewars_camera_native_order_debug[3] +%= 1;
     }
-    if (scope.admitted != 0 and !nested and unwound == 0 and restored and s.clonewars_camera_native_order_enabled != 0 and scope.parent == s.currentManager()) {
+    if (scope.admitted != 0 and !nested and unwound == 0 and restored and s.personalFullscreen(scope.parent)) {
         var f: Family = undefined;
         if (family(scope.parent, &f) and equal(&f, &scope.family) and s.camera_selected() == @as(i32, @intCast(scope.logical)) and s.viewRole(scope.parent) == @as(i32, @intCast(scope.selected))) {
             moveHud(scope);

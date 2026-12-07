@@ -187,6 +187,7 @@ pub fn end(owner: *s.owner.Scope, nonce: u32, why: c_int, aborted: u32, _: usize
             } else {
                 s.clonewars_preload_debug[if (api.lan_is_host() != 0) @as(usize, 0) else 1] +%= 1;
                 s.clonewars_preload_debug[9..12].* = .{ receipt.serial, receipt.world_calls, receipt.end_phase };
+                if (receipt.world_calls != 0) @import("sync_preload.zig").recordPresentation(.completed);
                 s.clonewars_preload_seed_debug[3..6].* = .{ s.load(u32, 0xe637b4), s.load(u32, 0xea178c), s.load(u32, 0xe5f498) };
             }
         }

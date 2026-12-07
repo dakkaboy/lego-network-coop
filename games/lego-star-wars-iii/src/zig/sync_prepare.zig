@@ -76,6 +76,13 @@ fn beginTags(host: c_int) bool {
     return true;
 }
 pub fn enter(owner: *s.owner.Scope, nonce: u32, packet: usize, receiver: usize, regs: [*]const u32, fx: usize, ready_snapshot: u32, _: usize) callconv(.c) u32 {
+    @import("preload_presentation.zig").pending = null;
+    const decision = prepare(owner, nonce, packet, receiver, regs, fx, ready_snapshot);
+    if (decision == 2 and @import("preload_presentation.zig").displayed != null and s.preload.sealed_serial != 0)
+        preload.recordPresentation(.waiting);
+    return decision;
+}
+fn prepare(owner: *s.owner.Scope, nonce: u32, packet: usize, receiver: usize, regs: [*]const u32, fx: usize, ready_snapshot: u32) u32 {
     if (s.core.owner != null) {
         authority.reject(28, 0);
         return 2;
@@ -125,7 +132,14 @@ pub fn enter(owner: *s.owner.Scope, nonce: u32, packet: usize, receiver: usize, 
         return 2;
     }
     const preload_result = preload.prepare(receiver, packet, ready_snapshot);
-    if (preload_result != 2) return if (preload_result != 0) 0 else 2;
+    if (preload_result == 0) {
+        preload.recordPresentation(.waiting);
+        return 2;
+    }
+    if (preload_result == 1) {
+        preload.recordPresentation(.admitted);
+        return 0;
+    }
     if (ready_snapshot == 0) {
         var warm: @import("tag_state.zig").Session = undefined;
         if (authority.tagSession(&warm) == 0) return 2;
