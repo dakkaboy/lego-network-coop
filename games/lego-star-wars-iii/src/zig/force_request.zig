@@ -17,7 +17,9 @@ pub export var clonewars_force_eligibility_debug: [4][4]u32 = @splat(@splat(0));
 const Stage = enum(u16) { area, action, available, release_expired };
 pub fn eligible(actor: usize, stage: Stage, local: bool) bool {
     var lease: s.Lease = undefined;
-    if (!s.ready(&lease) or s.journal.frame.?.level != 64 or s.read(u32, actor + 0x50) & 0x200 == 0) return local;
+    if (!s.ready(&lease) or !s.valid(actor, 0x1440) or s.read(u32, actor + 0x50) & 0x200 == 0) return local;
+    const level = s.journal.frame.?.level;
+    if (level != 64 and !(level == 73 and s.read(u16, actor + 0xdc0) == 184)) return local;
     const index = @backingInt(stage);
     return @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, index, 0, @intFromBool(local), null, &clonewars_force_eligibility_debug[index]) != 0;
 }

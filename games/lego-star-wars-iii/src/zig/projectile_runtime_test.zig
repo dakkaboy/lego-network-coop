@@ -225,7 +225,8 @@ fn nativeSecondary(m: usize, o: usize, position: usize, tr: usize, w: usize, fla
     return nativeCreation(m, o, position, tr, w, flags, x);
 }
 fn nativeRemove(manager: usize, obj: usize, flags: u32, effects: c_int) callconv(.{ .x86_thiscall = .{} }) u8 {
-    check(@src(), manager == manager_pool and obj == object(0) and flags == 0 and effects == 0);
+    check(@src(), manager == manager_pool and obj == object(0) and flags == 0 and
+        (effects == 0 or (session.level == 73 and effects == 1)));
     remove_calls += 1;
     if (mode == 8 or mode == 33) check(@src(), fixture.projectile_fixture_remember(99, obj) != null);
     win.SetLastError(321);
@@ -650,6 +651,38 @@ fn replayRetainedShot(level: i32, weapon_id: i32, retired_locally: bool, pool_wi
     phase = 3;
     check(@src(), lifecycle.projectiles_finish() != 0);
 }
+fn retainBlueShadowCollision() void {
+    mode = 10;
+    setup(false);
+    session.level = 73;
+    lease.level = 73;
+    frame.level = 73;
+    frame.combat_ready = 1;
+    frame.projectile_count = 1;
+    frame.projectiles[0].id = 9;
+    begin();
+
+    s.tracked[0] = std.mem.zeroes(s.t.Tracked);
+    s.tracked[0].birth.id = 9;
+    s.tracked[0].birth.weapon = 7;
+    s.tracked[0].birth.source = p.SYNC_SHOT_WEAPON;
+    s.tracked[0].object = object(0);
+    s.tracked[0].resource = resource(0);
+    s.tracked[0].native_stamp = 1000;
+    s.instance_serial[0] = 1;
+    put(object(0) + 8, 1000);
+    put(object(0) + 0x14, resource(0));
+    forward(0x8643a1, 3, fixture.projectile_fixture_target(2));
+    const remove: Removal = @ptrFromInt(0x864395);
+    _ = remove(manager_pool, 0, object(0), 0, 1);
+    check(@src(), remove_calls == 0 and s.tracked[0].object == object(0));
+    frame.projectile_count = 0;
+    _ = remove(manager_pool, 0, object(0), 0, 1);
+    check(@src(), remove_calls == 1);
+    var captured: s.t.Lease = undefined;
+    check(@src(), control.projectiles_frame_lease_get(&captured) != 0 and control.projectiles_abort_frame(&captured) != 0);
+}
+
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 5480 and @intFromPtr(&image) < 0x440000 and @intFromPtr(&image) + image.len > 0xfc0000);
     for ([_]usize{ 0x440000, 0x450000, 0x570000, 0x810000, 0x840000, 0x850000, 0x860000, 0x870000, 0x880000, 0xe60000, 0xe80000, 0xe90000, 0xea0000, 0xfb0000 }) |a| protect(a, 0x40);
@@ -701,4 +734,5 @@ pub fn main() void {
     replayRetainedShot(73, 9, true, true);
     replayRetainedShot(73, 9, true, false);
     installedHooks();
+    retainBlueShadowCollision();
 }

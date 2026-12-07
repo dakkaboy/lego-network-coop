@@ -77,7 +77,7 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [56]hooks.Patch {
+pub fn patches() [58]hooks.Patch {
     return [_]hooks.Patch{
         .{ .address = 0x99a39b, .expected = "\x33\x8a\x68\x02\x00\x00", .target = @intFromPtr(&@import("barc_suspension.zig").barc_suspension_thunk) },
         .{ .address = 0x9977c9, .expected = "\xe8\xc2\x4a\xff\xff", .target = @intFromPtr(&@import("barc_alignment.zig").barc_alignment_thunk), .opcode = 0xe8 },
@@ -115,6 +115,8 @@ pub fn patches() [56]hooks.Patch {
         .{ .address = 0x92ad5d, .expected = "\x85\xc0\x0f\x84\xce\x05\x00\x00", .target = @intFromPtr(&@import("melee_contact.zig").melee_contact_thunk) },
         .{ .address = 0x744046, .expected = "\xf6\x83\x5c\x01\x00\x00\x04\x74\x21", .target = @intFromPtr(&@import("melee_contact.zig").melee_impact_thunk) },
         .{ .address = 0x92ac80, .expected = "\xd9\x44\x24\x28\xd9\x46\x3c", .target = @intFromPtr(&@import("melee_contact.zig").melee_bounds_thunk) },
+        .{ .address = 0x8cd6a6, .expected = "\x8a\x83\x5e\x02\x00\x00\x3a\x83\x5c\x02\x00\x00", .target = @intFromPtr(&@import("saber_contact_observe.zig").saber_contact_observe_thunk) },
+        .{ .address = 0x8cc79f, .expected = "\xe8\x9c\xef\xff\xff", .target = @intFromPtr(&@import("saber_contact_observe.zig").saber_contact_admit), .opcode = 0xe8 },
         .{ .address = 0x9b7058, .expected = "\xe8\xc3\xd9\xe4\xff", .target = @intFromPtr(&@import("tube_contact.zig").tube_update_trace_thunk), .opcode = 0xe8 },
         .{ .address = 0x9b831c, .expected = "\xe8\xff\xc6\xe4\xff", .target = @intFromPtr(&@import("tube_contact.zig").tube_update_trace_thunk), .opcode = 0xe8 },
         .{ .address = 0x4518ba, .expected = "\xe8\x21\x68\x3a\x00", .target = @intFromPtr(&@import("force_query_observe.zig").force_query_observe_thunk), .opcode = 0xe8 },
