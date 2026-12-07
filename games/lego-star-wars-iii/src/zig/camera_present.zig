@@ -6,6 +6,30 @@ const order = @import("camera_order.zig");
 const log = @import("camera_log.zig").line;
 var rate_started: u32 = 0;
 var rate_frames: u32 = 0;
+var qa_started = false;
+pub export var clonewars_qa_save_request: u32 = 0;
+pub export var clonewars_qa_save_progress: [0xb5c0 - 0x40]u8 = @splat(0);
+pub export var clonewars_qa_save_status: u32 = 0;
+
+fn writeEarnedProgress() void {
+    if (!s.background_capture or qa_started or clonewars_qa_save_request == 0) return;
+    if (@import("scene_readiness.zig").game_current_level() != 3) return;
+    const native = @import("win32.zig");
+    const profile = native.load(usize, 0xfbd8bc);
+    const world = native.load(usize, 0xfb4a20);
+    const root = native.load(usize, 0xfb2e60);
+    if (profile == 0 or world == 0 or root == 0 or native.load(u32, root + 0x1b78) != 14 or native.load(u32, profile) != 0x500) return;
+    const request = clonewars_qa_save_request;
+    clonewars_qa_save_request = 0;
+    @memcpy(@as([*]u8, @ptrFromInt(profile + 0x40))[0..clonewars_qa_save_progress.len], &clonewars_qa_save_progress);
+    @as(*const fn () callconv(.c) void, @ptrFromInt(0x928f10))();
+    if (request == 2) {
+        @as(*const fn (usize, usize) callconv(.{ .x86_thiscall = .{} }) void, @ptrFromInt(0x9ecff0))(0xfc0e60, world);
+    } else {
+        @as(*const fn () callconv(.c) void, @ptrFromInt(0x9ff9e0))();
+    }
+    clonewars_qa_save_status = request;
+}
 fn addedWork(device: usize) void {
     if (device != s.game_device) return;
     s.clonewars_camera_threads[0] = s.win.GetCurrentThreadId();
@@ -15,6 +39,7 @@ fn addedWork(device: usize) void {
     if (comptime @hasDecl(@import("root"), "background_loopback")) {
         if (s.background_capture) @import("root").background_loopback.update();
     }
+    writeEarnedProgress();
     s.game_sync_inspect();
     _ = @import("camera_image.zig").crop(device);
     const preview = s.clonewars_camera_preview;
