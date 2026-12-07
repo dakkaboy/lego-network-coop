@@ -109,6 +109,11 @@ function Start-SagaLan([string]$Role) {
         $start.UseShellExecute = $false
         $start.EnvironmentVariables['COMPLETE_SAGA_LOCAL_INPUT'] = $Role
         $start.EnvironmentVariables['COMPLETE_SAGA_LAN_ADDRESS'] = $hostAddress
+        $start.EnvironmentVariables['SteamAppId'] = '32440'
+        if ([Net.IPAddress]::IsLoopback($ip)) {
+            $start.EnvironmentVariables['COMPLETE_SAGA_ISOLATE_TEST_EVENTS'] = '1'
+        }
+
         [Diagnostics.Process]::Start($start).Dispose()
         $status.Text = 'Игра запущена.'
     } catch {

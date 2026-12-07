@@ -58,7 +58,7 @@ void verify_protocol() {
     const Peer other{0x7f000001, 20003};
     HostSession receiver(build, token);
     ClientSession client(host, build, nonce);
-    require(receiver.publish_scene(room), "publish the opening room");
+    require(receiver.publish_scene(room, 4), "publish the opening room and native stage");
     require(!client.make_input(1, 12, 13), "input before welcome");
 
     const auto hello = encode(client.hello());
@@ -84,7 +84,14 @@ void verify_protocol() {
     require(!client.make_input(1, 12, 13), "input before scene publication");
 
     const auto initial_scene = receiver.scene_packet();
-    require(initial_scene.has_value(), "send initial scene to the joined peer");
+    require(initial_scene && initial_scene->scene.stage == 4 && decode(encode(*initial_scene)) == initial_scene,
+            "send the native stage to the joined peer");
+    auto invalid_stage = *initial_scene;
+    invalid_stage.scene.stage = 0x16e;
+    require(!decode(encode(invalid_stage)), "reject an invalid native stage");
+    invalid_stage.scene.stage = 4;
+    invalid_stage.scene.room = 0;
+    require(!decode(encode(invalid_stage)), "loading announcements cannot authorize a native stage");
     require(client.receive(other, encode(*initial_scene)) == JoinState::connected
             && client.pending_scene() == Scene{}, "ignore a scene from another peer");
     auto foreign_scene = *initial_scene;
@@ -153,6 +160,86 @@ void verify_protocol() {
     client.receive(host, encode(*pose));
     require(client.latest_poses()[0] == pose && client.latest_poses()[1] == other_pose,
             "accept independent player poses after packet reorder");
+    const auto force_first = receiver.make_object_state(Kind::force_actions, 0, 0x1234abcd, 1);
+    const auto force_last = receiver.make_object_state(Kind::force_actions, 15, 0x1234abcd, std::uint64_t{1} << 63);
+    require(force_first && force_last && decode(encode(*force_last)) == force_last,
+            "round trip the last Force object group");
+    auto invalid_force = *force_last;
+    invalid_force.input.buttons = 16;
+    require(!decode(encode(invalid_force)), "reject an out-of-range Force object group");
+    client.receive(other, encode(*force_first));
+    require(!client.latest_force_actions()[0], "ignore Force state from a foreign endpoint");
+    client.receive(host, encode(*force_last));
+    client.receive(host, encode(*force_first));
+    require(client.latest_force_actions()[0] == force_first && client.latest_force_actions()[15] == force_last,
+            "retain Force groups independently after packet reorder");
+    const auto airborne_first = receiver.make_airborne_stud({{1.0f, 2.0f, 3.0f}, 0xffc7});
+    const auto airborne_other = receiver.make_airborne_stud({{4.0f, 5.0f, 6.0f}, 0x0047});
+    const auto airborne_latest = receiver.make_airborne_stud({{-1.0f, 0.5f, 8.0f}, 0xffc7});
+    require(airborne_first && airborne_other && airborne_latest, "host sends independent airborne stud positions");
+    client.receive(host, encode(*airborne_latest));
+    client.receive(host, encode(*airborne_other));
+    client.receive(host, encode(*airborne_first));
+    require(client.latest_airborne_studs()[0] == airborne_latest
+        && client.latest_airborne_studs()[1] == airborne_other,
+        "airborne stud updates are ordered independently by object and spawn ordinal");
+
+    const DroppedStud dropped{{-12.25f, 1.0f, 27.5f}, 3, 0x37};
+    const auto active_drop = receiver.make_dropped_stud(63, dropped);
+    const auto cleared_drop = receiver.make_dropped_stud(63, {});
+    require(active_drop && cleared_drop, "host publishes the last dynamic stud slot");
+    client.receive(host, encode(*active_drop));
+    const auto& drop = client.latest_dropped_studs()[63];
+    require(drop == active_drop && dropped_stud(*drop).position == dropped.position
+        && dropped_stud(*drop).descriptor == dropped.descriptor && dropped_stud(*drop).flags == dropped.flags,
+        "client decodes native dropped stud");
+    client.receive(host, encode(*cleared_drop));
+    client.receive(host, encode(*active_drop));
+    require(drop == cleared_drop, "late active drop cannot restore a cleared slot");
+
+    const auto older_party = receiver.make_party({206, 162});
+    const auto new_party = receiver.make_party({223, 162});
+    require(older_party && new_party && decode(encode(*new_party)) == new_party, "round trip the host party");
+    client.receive(other, encode(*new_party));
+    require(!client.latest_party(), "ignore party from a foreign endpoint");
+    client.receive(host, encode(*new_party));
+    client.receive(host, encode(*older_party));
+    require(client.latest_party() == new_party, "late tag state cannot restore the old character");
+
+    const auto lever = receiver.make_object_state(Kind::lever_completions, 0, 0xfe23ab01, 1);
+    require(lever && decode(encode(*lever)) == lever, "round trip the lever completion snapshot");
+    client.receive(other, encode(*lever));
+    require(!client.latest_lever_completions()[0], "ignore lever completion from a foreign endpoint");
+    client.receive(host, encode(*lever));
+    require(client.latest_lever_completions()[0] == lever, "accept host lever completion");
+
+    const auto builds = receiver.make_object_state(Kind::build_completions, 1, 0x5e2aaf01, 4);
+    require(builds && decode(encode(*builds)) == builds, "round trip the build completion snapshot");
+    client.receive(other, encode(*builds));
+    require(!client.latest_build_completions()[1], "ignore build completion from a foreign endpoint");
+    client.receive(host, encode(*builds));
+    require(client.latest_build_completions()[1] == builds, "accept host build completion");
+
+    constexpr auto push_position = 0x4274cccdc252c06bull;
+    const auto pushed = receiver.make_object_state(Kind::push_blocks, 0, 0x5e2aaf01, push_position);
+    require(pushed && decode(encode(*pushed)) == pushed, "round trip a push block position");
+    client.receive(host, encode(*pushed));
+    require(client.latest_push_blocks()[0] == pushed, "accept host push block position");
+
+    constexpr auto spinner_position = 0x01064b043f800000ull;
+    const auto spinner = receiver.make_object_state(Kind::spinners, 0, 0x82009a11, spinner_position);
+    require(spinner && decode(encode(*spinner)) == spinner, "round trip a spinner angle and animation progress");
+    client.receive(host, encode(*spinner));
+    require(client.latest_spinners()[0] == spinner, "accept host spinner state");
+
+    const auto gizmos = receiver.make_object_state(Kind::gizmo_breaks, 0, 0x12345678, 2);
+    const auto studs = receiver.make_object_state(Kind::placed_pickups, 0, 0xabcd1234, 4);
+    require(gizmos && studs && decode(encode(*gizmos)) == gizmos && decode(encode(*studs)) == studs,
+            "round trip gizmo and placed-stud snapshots");
+    client.receive(host, encode(*studs));
+    client.receive(host, encode(*gizmos));
+    require(client.latest_gizmo_breaks()[0] == gizmos && client.latest_placed_pickups()[0] == studs,
+            "keep different object snapshots in their own sequence streams");
     constexpr std::uint64_t story_target = (std::uint64_t{66} << 32) | 1;
     const auto story = receiver.make_story(story_target, 0xffff);
     require(story && decode(encode(*story)) == story, "encode a validated host Story launch");
@@ -183,9 +270,32 @@ void verify_protocol() {
     client.receive(host, encode(*host_release));
     client.receive(host, encode(*second_studs));
     client.receive(host, encode(*pose));
+    client.receive(host, encode(*force_first));
+    require(!client.latest_force_actions()[0] && !client.latest_force_actions()[15],
+            "discard Force destruction from the previous scene generation");
+    client.receive(host, encode(*gizmos));
+    client.receive(host, encode(*studs));
+    client.receive(host, encode(*builds));
+    require(!client.latest_build_completions()[1], "discard build completions from the previous scene generation");
+    client.receive(host, encode(*pushed));
+    require(!client.latest_push_blocks()[0], "discard push block positions from the previous scene generation");
+    client.receive(host, encode(*spinner));
+    require(!client.latest_spinners()[0], "discard spinner state from the previous scene generation");
+    require(!client.latest_gizmo_breaks()[0] && !client.latest_placed_pickups()[0] && !client.latest_dropped_studs()[63] && !client.latest_airborne_studs()[0]
+        && !client.latest_lever_completions()[0] && !client.latest_party(),
+            "reject stale gizmo and placed-stud snapshots after reload");
     require(!client.latest_poses()[0] && !client.latest_poses()[1], "discard poses from a previous scene");
     require(!client.latest_player_state() && !client.latest_input() && !receiver.make_input(1, 2, 3),
             "old host input cannot leak through a reload");
+    auto repeated_host_input = *host_move;
+    repeated_host_input.scene.generation = reloaded->scene.generation;
+    client.receive(host, encode(repeated_host_input));
+    require(!client.latest_input(), "a new scene does not reset the host input sequence");
+
+    auto repeated_client_input = *input;
+    repeated_client_input.scene.generation = reloaded->scene.generation;
+    receiver.receive(first, encode(repeated_client_input));
+    require(!receiver.latest_input(), "a new scene does not reset the client input sequence");
     client.receive(host, encode(*reloaded));
     const auto fresh_input = client.make_input(0, 0, 0);
     require(fresh_input.has_value(), "a repeated publication preserves scene confirmation");

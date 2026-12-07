@@ -80,7 +80,7 @@ export fn saga_client_admit(client: *const ClientAdmission, packet: *const Field
     if (packet.session != client.session or packet.version != client.version) return false;
     return switch (packet.kind) {
         5 => packet.context > client.generation,
-        6, 7, 10, 11 => client.scene_ready and packet.context == client.generation and
+        6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 => client.scene_ready and packet.context == client.generation and
             packet.sequence > client.last_sequence,
         8, 9 => packet.sequence > client.last_sequence,
         else => false,
@@ -110,7 +110,9 @@ export fn saga_decode_packet(bytes: *const Wire, output: *Fields) bool {
         1, 2, 3 => packet.context != 0 and packet.identity != 0 and empty_input and
             (packet.session != 0) == (packet.kind == 2),
         4, 6 => packet.context != 0 and packet.identity == 0 and packet.session != 0 and packet.sequence != 0,
-        5 => packet.context != 0 and packet.session != 0 and empty_input,
+        5 => packet.context != 0 and packet.session != 0 and packet.sequence == 0 and
+            packet.x == 0 and packet.y == 0 and packet.buttons <= 0x16d and
+            (packet.identity != 0 or packet.buttons == 0),
         7 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
             packet.buttons & 0x8080 == 0 and
             (packet.identity >> 32) + (packet.identity & 0xffffffff) <= 0x7fffffff,
@@ -118,7 +120,21 @@ export fn saga_decode_packet(bytes: *const Wire, output: *Fields) bool {
             (packet.buttons < 6 or packet.buttons == 0xffff) and packet.x == 0 and packet.y == 0 and
             packet.identity >> 32 < 0x48 and packet.identity & 0xffffffff < 0x16d,
         9 => packet.session != 0 and packet.sequence != 0 and packet.x == 0 and packet.y == 0,
-        10, 11 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
+        12, 13, 14, 17, 19 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
+            packet.buttons < 16 and (packet.x != 0 or packet.y != 0),
+        21 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
+            packet.buttons < 16 and (packet.x != 0 or packet.y != 0) and
+            (packet.identity == 0 or (packet.identity >> 56 == 1 and
+            packet.identity & 0x00f9_0000_0000_0000 == 0 and
+            @as(f32, @bitCast(@as(u32, @truncate(packet.identity)))) >= 0 and
+            @as(f32, @bitCast(@as(u32, @truncate(packet.identity)))) <= 1)),
+        20 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
+            packet.buttons < 16 and (packet.x != 0 or packet.y != 0) and
+            validCoordinate(@truncate(packet.identity >> 32)) and validCoordinate(@truncate(packet.identity)),
+        18 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
+            packet.identity == 0 and packet.buttons == 0 and packet.x >= 0 and packet.x < 1024 and
+            packet.y >= 0 and packet.y < 1024,
+        10, 11, 15, 16 => packet.context != 0 and packet.session != 0 and packet.sequence != 0 and
             validCoordinate(@truncate(packet.identity >> 32)) and validCoordinate(@truncate(packet.identity)) and
             validCoordinate((@as(u32, @as(u16, @bitCast(packet.x))) << 16) | @as(u16, @bitCast(packet.y))),
         else => false,
@@ -177,7 +193,7 @@ export fn saga_host_buttons(keys: *const [256]u8) u16 {
 }
 
 test "host input carries attack and tag independently of jump" {
-    var keys = [_]u8{0} ** 256;
+    var keys: [256]u8 = @splat(0);
     keys[0x23] = 0x80;
     keys[0x25] = 0x81;
     keys[0x16] = 0x01;
@@ -231,7 +247,7 @@ export fn saga_apply_remote_input(
 }
 
 test "remote jump cannot confirm a story menu" {
-    var keys = [_]u8{0} ** 256;
+    var keys: [256]u8 = @splat(0);
     saga_apply_remote_input(&keys, 0xe204, 0, 13000, false, false);
     try std.testing.expectEqual(@as(u8, 0x80), keys[0x11]);
     try std.testing.expectEqual(@as(u8, 0x80), keys[0x1e]);
@@ -242,7 +258,7 @@ test "remote jump cannot confirm a story menu" {
 }
 
 test "player two input uses its own keys and preserves native keys" {
-    var keys = [_]u8{0} ** 256;
+    var keys: [256]u8 = @splat(0);
     keys[0x16] = 0x81;
     saga_apply_remote_input(&keys, 0xd210, 13000, -14000, true, true);
     for ([_]u8{ 0xcd, 0xd0, 0x3c, 0x4c, 0x4f, 0x50, 0x51 }) |scan| {
@@ -264,7 +280,7 @@ export fn saga_room_key(path: *const [128]u8) u64 {
 }
 
 test "native room identity matches live scene publications" {
-    var path = [_]u8{0} ** 128;
+    var path: [128]u8 = @splat(0);
     const cantina = "levels\\Map\\Map\\Map";
     @memcpy(path[0..cantina.len], cantina);
     try std.testing.expectEqual(@as(u64, 0xf0f73874e101f85b), saga_room_key(&path));
