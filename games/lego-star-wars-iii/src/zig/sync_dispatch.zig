@@ -35,6 +35,8 @@ fn worldInput(area: usize) void {
         s.working.inputs[0] = if (s.sampled_for_flow) api.input_buffer_take(&s.local_buffer) else input.read();
         remote_raw = api.lan_consume_input();
         s.working.inputs[1] = api.remote_input_execute(&s.remote_pulse, &remote_raw);
+        resolveCore();
+        if (core_input) |filter| for (&s.working.inputs, 0..) |*value, slot| filter(@intCast(slot), value);
     } else if (first and !s.sampled_for_flow) {
         s.local_input = input.read();
         api.lan_publish_input(&s.local_input);
@@ -66,6 +68,26 @@ fn worldImpl(context: *Context) void {
     const root = s.load(usize, 0xfb2e60);
     if (s.valid(root, 0x1b7c) and (s.load(i32, root + 0x1b78) == 0xd or s.load(i32, root + 0x1b78) == 0xe)) authority.noteInitializedLevel(api.game_current_level());
 }
+extern "kernel32" fn GetProcAddress(usize, [*:0]const u8) callconv(.winapi) usize;
+var core_tick_checked = false;
+var core_tick: ?*const fn () callconv(.c) void = null;
+var core_input: ?*const fn (u32, *s.p.SyncInput) callconv(.c) void = null;
+fn resolveCore() void {
+    if (!core_tick_checked) {
+        core_tick_checked = true;
+        const proxy = s.win.GetModuleHandleA("d3d9.dll");
+        if (proxy != 0) {
+            const filter = GetProcAddress(proxy, "lego_core_before_input_v1");
+            if (filter != 0) core_input = @ptrFromInt(filter);
+            const address = GetProcAddress(proxy, "lego_core_simulation_tick_v1");
+            if (address != 0) core_tick = @ptrFromInt(address);
+        }
+    }
+}
+fn notifyCoreTick() void {
+    resolveCore();
+    if (core_tick) |notify| notify();
+}
 fn tickImpl(context: *Context) void {
     const native: *const fn (usize) callconv(.{ .x86_thiscall = .{} }) void = @ptrFromInt(0x889640);
     if (s.win.GetCurrentThreadId() != s.window_thread) {
@@ -87,6 +109,7 @@ fn tickImpl(context: *Context) void {
     context.machine.restore();
     native(context.first);
     context.machine.capture();
+    notifyCoreTick();
     api.combat_observer_flow(0);
     api.spawn_observer_flow(0);
 }

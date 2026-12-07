@@ -31,6 +31,10 @@ extern fn lan_status() c_int;
 const Flow = enum { idle, requested, slots, loading };
 var flow: Flow = .idle;
 var menu: usize = 0;
+extern "kernel32" fn GetProcAddress(usize, [*:0]const u8) callconv(.winapi) usize;
+var menu_init: ?*const fn (usize) callconv(.c) void = null;
+var menu_config: ?*const fn (usize) callconv(.c) void = null;
+var menu_select: ?*const fn (usize, usize) callconv(.c) i32 = null;
 var original_translate: ?Translate = null;
 
 fn readable(address: usize, length: usize) bool {
@@ -59,11 +63,13 @@ fn initialize(self: usize, source: usize) callconv(.{ .x86_thiscall = .{} }) voi
     // Lift the six-row list clear of the native Select hint.
     write(f32, group + 0xa4, read(f32, group + 0xa4) + menu_vertical_offset);
     menu = self;
+    if (menu_init) |notify| notify(self);
 }
 
 fn selected(group: usize, index: i32) callconv(.{ .x86_thiscall = .{} }) usize {
     const item = original_select(group, index);
     if (item == 0 or group != read(usize, group_address) or !readable(menu, 0x54)) return item;
+    if (menu_select) |notify| if (notify(menu, item) != 0) return 0;
     if (item != read(usize, menu + coop_offset)) {
         flow = .idle;
         return item;
@@ -81,6 +87,7 @@ fn configure(self: usize) callconv(.{ .x86_thiscall = .{} }) void {
         write(u32, coop + 0x58, read(u32, first + 0x58));
     }
     original_configure(self);
+    if (menu_config) |notify| notify(self);
 }
 
 fn localizedTitle(english: [*:0]const u8, russian: [*:0]const u8, russian_legacy: [*:0]const u8) [*:0]const u8 {
@@ -155,6 +162,18 @@ fn startHost() void {
 }
 
 pub fn install() void {
+    @import("ui_audio.zig").installNative();
+    const proxy = win.GetModuleHandleA("d3d9.dll");
+    if (proxy != 0) {
+        const init = GetProcAddress(proxy, "lego_menu_initialized_v1");
+        const config = GetProcAddress(proxy, "lego_menu_configured_v1");
+        const select = GetProcAddress(proxy, "lego_menu_selected_v1");
+        if (init != 0 and config != 0 and select != 0) {
+            menu_init = @ptrFromInt(init);
+            menu_config = @ptrFromInt(config);
+            menu_select = @ptrFromInt(select);
+        }
+    }
     const sites = .{
         .{ 0x76010f, 0x757f60, @intFromPtr(&initialize), 0xe8 },
         .{ 0x758272, 0x6b15d0, @intFromPtr(&selected), 0xe8 },

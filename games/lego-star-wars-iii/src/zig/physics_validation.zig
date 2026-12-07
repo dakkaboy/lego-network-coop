@@ -57,6 +57,24 @@ pub fn vehicleSite(site: u32) bool {
 pub fn valid(choice: *const p.SyncPhysicsChoice) bool {
     const u = &choice.payload;
     switch (choice.kind) {
+        p.SYNC_PHYSICS_SHOCK_BLAST => {
+            const blast = &u.blast;
+            const w = &blast.words;
+            const position: [3]f32 = @bitCast(w[4..7].*);
+            const elapsed: f32 = @bitCast(w[8]);
+            // The constructor records the native owner category and one contact flag.
+            const category = w[11] & ~@as(u32, 0x38);
+            const contact = w[11] & 0x38;
+            const affiliation = w[13] >> 16;
+            // The owner pointer is replaced by the actor slot and generation in transit.
+            return choice.site == 0x8860ce and blast.slot < 8 and blast.update > 0 and blast.update <= 8 and
+                w[2] < p.SYNC_MAX_ACTORS and w[3] != 0 and v.finite(position) and
+                @abs(position[0]) < 128 and @abs(position[1]) < 128 and @abs(position[2]) < 128 and
+                v.finite(elapsed) and elapsed >= 0 and elapsed < 0.5 and w[7] == 0x3f800000 and w[9] == 0x3f000000 and
+                w[10] == 0x180041 and (category == 2 or category == 0x802 or category == 0x804) and
+                (contact == 8 or contact == 0x10 or contact == 0x20) and w[12] >> 16 == 0xfffe and
+                (affiliation == 1 or affiliation == 0x101 or affiliation == 0xff01) and w[14] == 0xff and w[15] == 0 and emptyTail(choice, 84);
+        },
         p.SYNC_PHYSICS_BLUE_SHADOW_BLAST => {
             const blast = &u.blast;
             const w = &blast.words;

@@ -84,7 +84,9 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
         p.SYNC_ACTOR_PROJECTILE_BRANCH => return g.action == 0 and data.projectile_branch[1] != 0 and
             ((g.flags == 0 and g.character == 184 and g.value >= 0 and g.value <= 2) or
                 (g.flags == 1 and (g.character == 156 or g.character == 188) and g.value == 1) or
-                (g.flags == 2 and g.character == 184 and boolean)),
+                (g.flags == 2 and g.character == 184 and boolean) or
+                (g.flags == 3 and g.value == 1 and (((g.character == 400 or g.character == 428) and data.projectile_branch[1] == 10) or
+                    ((g.character == 326 or g.character == 356) and data.projectile_branch[1] == 2)))),
         p.SYNC_ACTOR_SABER_TARGET => return clean and (g.character == 184 or g.character == 191) and g.value == 0 and saberQueueValid(&data.saber_target),
         p.SYNC_ACTOR_LAB_SABER_DAMAGE => return clean and g.character == 321 and g.value >= 0 and g.value <= 127,
         p.SYNC_ACTOR_MELEE_CONTACT => return g.action == 0 and data.melee_contact.attacker_slot < p.SYNC_MAX_ACTORS and data.melee_contact.attacker_generation != 0 and switch (g.flags) {
@@ -118,7 +120,8 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
         p.SYNC_ACTOR_PRIMARY_PERCEPTION => {
             const s = &data.perception;
             const scripted_target = (g.flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET or g.flags == p.SYNC_PERCEPTION_SCRIPT_ASSIGNED_TARGET) and g.action == 0 and (g.character == 321 or g.character == 333) and s.target_visible == 0 and s.distance == 0;
-            if ((!clean and !scripted_target) or g.value != 0 or s.target_visible > 1 or !v.finite(s.*) or s.distance < 0 or !sourceValid(s.target_source)) return false;
+            const paired_target = g.flags == p.SYNC_PERCEPTION_PAIRED_ACTION_TARGET and g.action == 0 and s.target_visible == 0 and s.distance == 0;
+            if ((!clean and !scripted_target and !paired_target) or g.value != 0 or s.target_visible > 1 or !v.finite(s.*) or s.distance < 0 or !sourceValid(s.target_source)) return false;
             if (s.target_slot != 0xffffffff) return s.target_slot < p.SYNC_MAX_ACTORS and s.target_generation != 0 and abi.validLevel(s.target_character);
             var empty = std.mem.zeroes(p.SyncPrimaryPerceptionState);
             empty.clock = s.clock;

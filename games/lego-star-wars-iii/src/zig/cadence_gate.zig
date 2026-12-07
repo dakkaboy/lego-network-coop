@@ -160,6 +160,9 @@ fn declinedSwampTargetProbe(entry: *const p.SyncFireTaskGate) bool {
     return entry.kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and entry.flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET and
         entry.value == 0 and combatDroid(entry.character);
 }
+fn rookiesPerception(kind: u32, character: i32, flags: u16, action: u16) bool {
+    return kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and character == 344 and flags == 0 and action == 0;
+}
 fn forceScan(kind: u32) bool {
     return kind == p.SYNC_ACTOR_FORCE_VISIBILITY or kind == p.SYNC_ACTOR_FORCE_GEOMETRY;
 }
@@ -274,10 +277,13 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
     const blue_shadow_motion = blue_shadow_clone or blue_shadow_droid;
     const swamp_aim = frame.level == 70 and state != null and (droidAim(head.kind, head.character) or declinedSwampTargetProbe(head));
     const corridor_aim = frame.level == 71 and state != null;
+    const rookies_aim = frame.level == 16 and state != null and rookiesPerception(head.kind, head.character, head.flags, head.action);
     const swamp_probe = swamp_aim and kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and
         flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET and action == 0 and local == 0;
-    const droid_aim = (frame.level == 29 or frame.level == 70 or corridor_aim) and (droidAim(head.kind, head.character) or swamp_aim) and s.valid(actor, 0x1440) and
-        (droidAim(kind, s.read(i16, actor + 0xdc0)) or (swamp_probe and combatDroid(s.read(i16, actor + 0xdc0))));
+    const combat_aim = (frame.level == 29 or frame.level == 70 or corridor_aim) and (droidAim(head.kind, head.character) or swamp_aim);
+    const aim_character = if ((rookies_aim or combat_aim) and s.valid(actor, 0x1440)) s.read(i16, actor + 0xdc0) else 0;
+    const droid_aim = (rookies_aim and rookiesPerception(kind, aim_character, flags, action)) or
+        (combat_aim and (droidAim(kind, aim_character) or (swamp_probe and combatDroid(aim_character))));
     if (!competitor and !companion and !blue_shadow_motion and !droid_aim) return null;
     if ((lab_party and after_force == null) or corridor_party) {
         const force = &head.payload.force;
@@ -289,16 +295,17 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
     }
     const motion_clock = if (blue_shadow_droid) s.read(u32, @intFromPtr(state.?)) else 0;
     if (blue_shadow_droid and droidDecisionClock(head) != motion_clock) return null;
-    const aim_clock = if ((swamp_aim or corridor_aim) and droid_aim) switch (kind) {
+    const clock_checked_aim = droid_aim and (swamp_aim or corridor_aim or rookies_aim);
+    const aim_clock = if (clock_checked_aim) switch (kind) {
         p.SYNC_ACTOR_AIM_BASE => s.read(p.SyncAimBaseState, @intFromPtr(state.?)).clock,
         p.SYNC_ACTOR_PRIMARY_PERCEPTION => s.read(p.SyncPrimaryPerceptionState, @intFromPtr(state.?)).clock,
         else => s.read(p.SyncAimTaskState, @intFromPtr(state.?)).clock,
     } else 0;
-    if ((swamp_aim or corridor_aim) and droid_aim and droidDecisionClock(head) != aim_clock) return null;
+    if (clock_checked_aim and droidDecisionClock(head) != aim_clock) return null;
     if (droid_aim or blue_shadow_droid) {
         const identity = s.reference(head);
         const owner = s.entities_resolve_reference(&identity);
-        if (owner == actor or ((blue_shadow_droid or swamp_aim or corridor_aim) and owner == 0) or !s.live(op)) return null;
+        if (owner == actor or ((blue_shadow_droid or clock_checked_aim) and owner == 0) or !s.live(op)) return null;
     }
     // Actor updates and targeting checks can run in different orders within a tick.
     var i = after_force orelse s.fire_task_cursor + 1;
@@ -307,8 +314,8 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
     while (i < frame.fire_task_gate_count) : (i += 1) {
         const entry = &frame.fire_task_gates[i];
         if (competitor and entry.kind != kind) break;
-        if (droid_aim and !(droidAim(entry.kind, entry.character) or (swamp_aim and declinedSwampTargetProbe(entry)))) break;
-        if (droid_aim and (swamp_aim or corridor_aim) and droidDecisionClock(entry) != aim_clock) return null;
+        if (droid_aim and !(if (rookies_aim) rookiesPerception(entry.kind, entry.character, entry.flags, entry.action) else droidAim(entry.kind, entry.character) or (swamp_aim and declinedSwampTargetProbe(entry)))) break;
+        if (clock_checked_aim and droidDecisionClock(entry) != aim_clock) return null;
         if (blue_shadow_clone and after_force == null and lab_motion == null and forceScan(entry.kind)) {
             const caster = &head.payload.force;
             const query = &entry.payload.force;
@@ -361,7 +368,7 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
         const resolved = s.entities_resolve_reference(&identity);
         if (!s.live(op)) return null;
         if (resolved != actor) {
-            if (blue_shadow_clone or ((blue_shadow_droid or swamp_aim or corridor_aim) and resolved == 0)) return null;
+            if (blue_shadow_clone or ((blue_shadow_droid or clock_checked_aim) and resolved == 0)) return null;
             continue;
         }
         if (entry.kind != kind or entry.flags != flags or entry.action != action) return null;
@@ -486,20 +493,22 @@ fn followedByManagerChecks(frame: *const p.SyncFrame, motion_index: usize, next:
     return true;
 }
 
-fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [*]const u8) void {
+fn skipAbsentMotionDecision(op: *const s.Lease, actor: usize, state: [*]const u8) void {
     const frame = s.journal.frame.?;
     const cursor = s.fire_task_cursor;
-    if ((frame.level != 71 and frame.level != 73 and frame.level != 74) or cursor == 0 or cursor + 1 >= frame.fire_task_gate_count) return;
+    const rookies = frame.level == 16;
+    if ((!rookies and frame.level != 71 and frame.level != 73 and frame.level != 74) or cursor == 0 or cursor + 1 >= frame.fire_task_gate_count) return;
     const support = &frame.fire_task_gates[cursor];
     const previous = &frame.fire_task_gates[cursor - 1];
     const next = &frame.fire_task_gates[cursor + 1];
     const clock = s.read(u32, @intFromPtr(state));
     if (previous.slot != support.slot or previous.generation != support.generation or
         previous.value != 0 or next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.payload.character_motion.clock != clock) return;
-    if (frame.level == 71 and support.kind == p.SYNC_FIRE_ATTACK_SUPPORT) {
-        if (support.character != 156 or support.value != 3 or previous.kind != p.SYNC_ACTOR_SPELLIT_QUERY or
-            previous.payload.spellit.clock != clock or next.character != 181 or next.slot == support.slot or
-            !followedByManagerChecks(frame, cursor + 1, next, clock, 1)) return;
+    if (rookies or (frame.level == 71 and support.kind == p.SYNC_FIRE_ATTACK_SUPPORT)) {
+        if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.character != 156 or support.value != 3 or
+            previous.kind != p.SYNC_ACTOR_SPELLIT_QUERY or previous.payload.spellit.clock != clock or
+            next.character != @as(i32, if (rookies) 163 else 181) or next.slot == support.slot or
+            !followedByManagerChecks(frame, cursor + 1, next, clock, @intFromBool(!rookies))) return;
     } else if (frame.level == 71) {
         if (support.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or support.flags != 3 or support.action != 0 or support.value != 0 or
             previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.payload.character_motion.clock != clock or
@@ -580,7 +589,7 @@ pub fn apply(actor: usize, kind: u32, flags: u16, action: u16, value: c_int, sta
         if (state) |pointer| {
             skipSpellItNoOp(&op, actor, kind, pointer);
             if (kind == p.SYNC_ACTOR_CHARACTER_MOTION) {
-                skipAbsentBlueShadowMotionDecision(&op, actor, pointer);
+                skipAbsentMotionDecision(&op, actor, pointer);
                 skipHiddenLabAim(&op, actor, pointer);
             }
         }

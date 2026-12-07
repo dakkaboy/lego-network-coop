@@ -86,7 +86,7 @@ export fn entities_observed_identity(_: usize, slot: *u32, generation: *u32) c_i
     return 1;
 }
 export fn entities_actor(slot: u32, generation: u32) usize {
-    return if (mode == 405 and slot == 22 and generation == 45) 0xfb2000 else 0;
+    return if ((mode == 405 and slot == 22 and generation == 45) or (mode == 406 and slot == 2 and generation == 7)) 0xfb2000 else 0;
 }
 export fn spellit_input_install() c_int {
     return 1;
@@ -480,6 +480,78 @@ fn install() void {
 }
 extern fn blue_shadow_blast_register(usize, usize) void;
 extern fn blue_shadow_blast_update() void;
+fn rookiesShockBlast() void {
+    mode = 406;
+    setup();
+    frame.level = 16;
+    const owner = 0xfb2000;
+    const native_slot = 0xfb3358;
+    @memset(bytes(native_slot, 512), 0);
+    win.store(u16, owner + 0xdc0, 160);
+    put(0xfb30b0, 0);
+    const position: [3]u32 = @bitCast([3]f32{ 14.1407, 0.5718, 17.7731 });
+    const seed = (91 * 0x24cd + 1) & 0xffff;
+    const canonical = [16]u32{ 0, 0, owner, 0, position[0], position[1], position[2], 0x3f800000, 0, 0x3f000000, 0x180041, 0x80c, 0xfffe0000 | seed, 0x01010000, 0xff, 0 };
+    const arguments = [9]u32{ 0x456fb0, descriptor + 0x60, 0x3f800000, 0x3f000000, owner, 0xce99e0, 0x180041, 0xffffffff, 0 };
+    check(@src(), s.physics_input_begin(frame, 1) != 0);
+    blue_shadow_blast_register(@intFromPtr(&arguments), 0);
+    win.store([16]u32, native_slot, canonical);
+    blue_shadow_blast_update();
+    check(@src(), frame.physics_choice_count == 1 and s.physics_input_finish() != 0);
+
+    const captured = frame.physics_choices[0];
+    check(@src(), captured.kind == p.SYNC_PHYSICS_SHOCK_BLAST and captured.payload.blast.words[2] == 2 and captured.payload.blast.words[3] == 7);
+    var local = canonical;
+    local[4..7].* = @bitCast([3]f32{ 15.4738, 0.5490, 17.8991 });
+    for (0..4) |scenario| {
+        current.cohort.release += 1;
+        frame.physics_choices[0] = captured;
+        frame.physics_choice_count = @intFromBool(scenario != 1);
+        if (scenario == 3) frame.physics_choices[0].payload.blast.words[3] += 1;
+        check(@src(), s.physics_input_begin(frame, 0) != 0);
+        if (scenario != 2) {
+            blue_shadow_blast_register(@intFromPtr(&arguments), 0);
+            win.store([16]u32, native_slot, local);
+        }
+        blue_shadow_blast_update();
+        if (scenario == 0 or scenario == 2) {
+            const actual = win.load([16]u32, native_slot);
+            check(@src(), std.mem.eql(u32, &actual, &canonical) and s.physics_input_finish() != 0);
+        } else if (scenario == 1) {
+            check(@src(), win.load(u32, native_slot + 0x20) == local[9] and s.physics_input_finish() != 0);
+        } else {
+            const actual = win.load([16]u32, native_slot);
+            check(@src(), std.mem.eql(u32, &actual, &local) and s.physics_input_finish() == 0);
+        }
+    }
+
+    // Rookies_Midtro replaces the party while Rex's previously thrown grenade is still live.
+    var party_split = canonical;
+    party_split[4..7].* = @bitCast([3]f32{ 15.9778585, 0.55011725, 18.1999817 });
+    party_split[11] = 0x0a;
+    party_split[13] = 0xff010000;
+    current.cohort.release += 1;
+    check(@src(), s.physics_input_begin(frame, 1) != 0);
+    blue_shadow_blast_register(@intFromPtr(&arguments), 0);
+    win.store([16]u32, native_slot, party_split);
+    blue_shadow_blast_update();
+    check(@src(), frame.physics_choice_count == 1 and s.physics_input_finish() != 0);
+    var invalid = frame.physics_choices[0];
+    invalid.payload.blast.words[11] |= 0x10;
+    check(@src(), !@import("physics_validation.zig").valid(&invalid));
+    invalid = frame.physics_choices[0];
+    invalid.payload.blast.words[13] = 0x02010000;
+    check(@src(), !@import("physics_validation.zig").valid(&invalid));
+
+    current.cohort.release += 1;
+    check(@src(), s.physics_input_begin(frame, 0) != 0);
+    blue_shadow_blast_register(@intFromPtr(&arguments), 0);
+    win.store([16]u32, native_slot, canonical);
+    blue_shadow_blast_update();
+    const restored_party_split = win.load([16]u32, native_slot);
+    check(@src(), std.mem.eql(u32, &restored_party_split, &party_split) and s.physics_input_finish() != 0);
+    s.physics_input_cancel();
+}
 fn labBlast() void {
     mode = 405;
     setup();
@@ -601,6 +673,7 @@ pub fn main() void {
     @memcpy(bytes(name, 8), "fixture\x00");
     install();
     labBlast();
+    rookiesShockBlast();
     setup();
     check(@src(), s.physics_input_begin(frame, 1) != 0);
     var a = std.mem.zeroes(p.SyncPhysicsChoice);

@@ -111,7 +111,8 @@ pub export fn native_script_shoot_dispatch_consume(actor: usize, state: usize, m
         clearDirection();
         result = 0;
         if (live > 0) {
-            if (s.consumed or native_script_shoot_dispatch_frame_matches(&s.source, actor, state, model, frame) == 0) cadence_script_shoot_dispatch_invalid(&s.source, &s.binding, 4) else {
+            const match = if (s.consumed) 4 else native_script_shoot_dispatch_frame_matches(&s.source, actor, state, model, frame);
+            if (match != 1) cadence_script_shoot_dispatch_invalid(&s.source, &s.binding, if (match == 0) 4 else @intCast(match)) else {
                 s.consumed = true;
                 result = s.canonical;
             }

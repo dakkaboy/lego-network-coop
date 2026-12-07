@@ -4,7 +4,7 @@ const Reader = @import("memory_reader.zig").Reader;
 const Hash = @import("fingerprint.zig").Hash;
 const Context = struct { world: usize, container: usize, scene: usize, count: u32 };
 const OriginStatus = @import("zillo_support_origin.zig").Status;
-const Identity = struct { words: [2]u32, legacy: [2]u32, origin: OriginStatus };
+const Identity = struct { words: [2]u32, legacy: [2]u32, origin: OriginStatus, owner_class: u32 };
 fn context(read: *Reader) ?Context {
     const world = win.load(usize, read.native(0xfb4a20));
     if (!read.readable(world, 0x22e8)) return null;
@@ -120,8 +120,19 @@ fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     if (read.nameLength(name + 1) != @as(u32, stored) - 1) return false;
     const legacy = hash.words[0..2].*;
     const origin = @import("zillo_support_origin.zig").append(&hash, ctx.world, owner, body);
-    output.* = .{ .words = hash.words[0..2].*, .legacy = legacy, .origin = origin };
+    output.* = .{ .words = hash.words[0..2].*, .legacy = legacy, .origin = origin, .owner_class = owner_class };
     return output.words[0] != 0 and output.words[1] != 0;
+}
+fn attachedBody(read: *Reader, owner: usize) ?usize {
+    if (!read.readable(owner, 0x1a4)) return null;
+    const body = win.load(usize, owner + 0x1a0);
+    if (body % @alignOf(usize) != 0 or !read.readable(body, 0xa0)) return null;
+    var backlink: usize = undefined;
+    var bytes: usize = 0;
+    // Scene list entries are not all physics owners. Treat their candidate pointers as untrusted.
+    if (win.ReadProcessMemory(win.GetCurrentProcess(), body + 0x28, std.mem.asBytes(&backlink).ptr, @sizeOf(usize), &bytes) == 0 or
+        bytes != @sizeOf(usize) or backlink != owner) return null;
+    return body;
 }
 pub fn source(body: usize, output: *[2]u32) bool {
     var read = Reader.init();
@@ -135,12 +146,14 @@ pub fn source(body: usize, output: *[2]u32) bool {
     for (0..ctx.count) |_| {
         if (current == ctx.scene + 8 or !read.readable(current, 0x2c) or win.load(usize, current + 0x28) != previous) return false;
         seen += @intFromBool(current == owner);
-        if (current != owner and read.readable(current, 0x1a4)) {
-            const other_body = win.load(usize, current + 0x1a0);
-            var other: Identity = undefined;
-            if (read.readable(other_body, 0xa0) and win.load(usize, other_body + 0x28) == current and key(&read, ctx, other_body, &other)) {
-                if (std.meta.eql(first.words, other.words)) return false;
-                if ((first.origin == .absent or other.origin == .invalid) and std.meta.eql(first.legacy, other.legacy)) return false;
+        var owner_class: u32 = 0;
+        if (current != owner and read.imageClass(current, &owner_class) and owner_class == first.owner_class) {
+            if (attachedBody(&read, current)) |other_body| {
+                var other: Identity = undefined;
+                if (key(&read, ctx, other_body, &other)) {
+                    if (std.meta.eql(first.words, other.words)) return false;
+                    if ((first.origin == .absent or other.origin == .invalid) and std.meta.eql(first.legacy, other.legacy)) return false;
+                }
             }
         }
         previous = current;
@@ -162,8 +175,7 @@ pub fn resolve(first: u32, second: u32) usize {
     var current = win.load(usize, ctx.scene + 0x34);
     for (0..ctx.count) |_| {
         if (current == ctx.scene + 8 or !read.readable(current, 0x2c)) return 0;
-        if (read.readable(current, 0x1a4)) {
-            const body = win.load(usize, current + 0x1a0);
+        if (attachedBody(&read, current)) |body| {
             var candidate: Identity = undefined;
             if (key(&read, ctx, body, &candidate) and candidate.origin != .invalid and candidate.words[0] == first and candidate.words[1] == second) {
                 var checked: [2]u32 = undefined;

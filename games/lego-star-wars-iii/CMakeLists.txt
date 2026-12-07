@@ -52,6 +52,7 @@ foreach(option IN ITEMS CONSTRUCTOR_QUERY_OBSERVER HIT_ENTRY_OBSERVER TRACY)
     endif()
 endforeach()
 clonewars_zig_dependencies(dll_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/zig/game_root.zig" "${CMAKE_CURRENT_SOURCE_DIR}/src/zig/proxy.zig")
+list(APPEND dll_sources "${CMAKE_CURRENT_SOURCE_DIR}/../../lego-core/src/d3d9.zig" "${CMAKE_CURRENT_SOURCE_DIR}/src/zig/safety.zig")
 set(game_dll "${CMAKE_CURRENT_BINARY_DIR}/clonewars-camera.dll")
 set(proxy_dll "${CMAKE_CURRENT_BINARY_DIR}/d3d9.dll")
 add_custom_command(OUTPUT "${game_dll}" "${proxy_dll}"

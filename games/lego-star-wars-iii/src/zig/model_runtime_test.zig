@@ -219,17 +219,19 @@ fn run() Snapshot {
     if (mode >= 18) {
         frame.level = switch (mode) {
             20 => 63,
-            24...28, 33...35, 39...49, 53, 54 => 73,
+            24...28, 33...35, 39...49, 53, 54, 56, 57 => 73,
             29, 32, 37, 50 => 71,
             31 => 74,
             36, 38, 51, 52, 55 => 70,
+            58, 59 => 104,
             else => 64,
         };
         put(actor + 0x4c, 0x400);
         if (mode >= 24) win.store(i16, actor + 0xdc0, switch (mode) {
             24...27, 33, 34, 43, 45, 53, 54 => 201,
-            35, 37, 40, 42, 47...49 => 333,
+            35, 37, 40, 42, 47...49, 56, 57 => 333,
             46 => 337,
+            58, 59 => 170,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -241,7 +243,7 @@ fn run() Snapshot {
             55 => 0,
             29 => 114,
             32 => 13,
-            40 => 102,
+            40, 56, 57 => 102,
             47 => 47,
             48, 50 => 27,
             49 => 0x29,
@@ -250,6 +252,11 @@ fn run() Snapshot {
     }
     if (mode == 41) put(provider + 0xb0, 4);
     if (mode == 55) put(provider + 0xb0, 3);
+    if (mode == 58 or mode == 59) put(provider + 0xb0, 1);
+    if (mode == 56 or mode == 57) {
+        win.store(u8, actor + 0x2fa, 1);
+        put(provider + 0xb0, 1);
+    }
     enter(&b);
     source();
     if (mode == 10) source();
@@ -277,6 +284,7 @@ fn run() Snapshot {
             put(actor + 0x4c, 0);
             put(provider + 0xb0, 4);
         }
+        if (mode == 56 or mode == 57) win.store(u8, actor + 0x2fa, if (mode == 56) 0 else 2);
         if (mode == 15) put(0xfb4b6c, 44);
         if (mode == 16) frame.model_input_count = 0;
         if (mode >= 18) win.store(u16, actor + 0x2f4, switch (mode) {
@@ -285,8 +293,9 @@ fn run() Snapshot {
             24, 25, 29, 40, 41, 47...50, 52, 55 => 0xffff,
             28, 30, 31, 32, 35, 37 => 114,
             34, 53 => 29,
-            42 => 102,
-            43 => 11,
+            42, 56, 57 => 102,
+            43, 58 => 11,
+            59 => 12,
             44 => 114,
             45 => 20,
             51 => 92,
@@ -334,7 +343,7 @@ fn droidModelInputOrder(level: i32, first_character: i16) void {
     mode = 22;
     setup();
     frame.level = level;
-    win.store(i16, actor + 0xdc0, 321);
+    win.store(i16, actor + 0xdc0, if (level == 16) 344 else 321);
     var token = tokenFor();
     var lease: t.Lease = undefined;
     var bridge: t.Bridge = undefined;
@@ -567,6 +576,19 @@ pub fn main() void {
             check(@src(), win.load(u16, actor + 0x2f4) == if (mode == 29) @as(u16, 0xffff) else 114);
         }
     }
+    mode = 56;
+    const lab_substate = run();
+    check(@src(), lab_substate.finish != 0 and lab_substate.fault == 0 and win.load(u8, actor + 0x2fa) == 1);
+    mode = 57;
+    const unexpected_substate = run();
+    check(@src(), unexpected_substate.fault == 20 and win.load(u8, actor + 0x2fa) == 2);
+    mode = 58;
+    const legacy_trooper = run();
+    check(@src(), legacy_trooper.finish != 0 and legacy_trooper.fault == 0 and win.load(u16, actor + 0x2f4) == 11);
+    mode = 59;
+    const unexpected_legacy_action = run();
+    check(@src(), unexpected_legacy_action.fault == 20 and unexpected_legacy_action.failure[7] == 9);
+    droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
     droidModelInputOrder(70, 337);

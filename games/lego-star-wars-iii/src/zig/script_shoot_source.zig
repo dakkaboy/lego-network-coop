@@ -131,13 +131,22 @@ fn invoke(address: usize) callconv(.c) c_int {
         .matches => blk: {
             const s = r.dispatch_witness orelse break :blk 0;
             var read = Reader.init();
-            if (s.actor != r.actor or s.state != r.state or s.model != r.model or !read.readable(r.frame, 36)) break :blk 0;
+            if (s.actor != r.actor) break :blk 6;
+            if (s.state != r.state) break :blk 7;
+            if (s.model != r.model) break :blk 8;
+            if (!read.readable(r.frame, 36)) break :blk 9;
             const words = win.load([9]u32, r.frame);
-            if (words[1] != 0x6f407f or !std.mem.eql(u32, words[2..9], s.stack_words[1..8])) break :blk 0;
+            if (words[1] != 0x6f407f) break :blk 10;
+            if (!std.mem.eql(u32, words[2..9], s.stack_words[1..8])) break :blk 11;
             now = std.mem.zeroes(Dispatch);
             now.state_flags_raw = s.state_flags_raw;
             now.input.state_flags = s.input.state_flags;
-            break :blk @intFromBool(dispatch(s.descriptor, s.native_stack, &now, true) and equal(s, &now));
+            if (!dispatch(s.descriptor, s.native_stack, &now, true)) break :blk 12;
+            // Keep the first differing witness word in the fault reason.
+            for (std.mem.asBytes(s), std.mem.asBytes(&now), 0..) |before, after, byte| {
+                if (before != after) break :blk 0x100 + @as(c_int, @intCast(byte / 4));
+            }
+            break :blk 1;
         },
         .admission => admission(r.frame) + 2,
     };

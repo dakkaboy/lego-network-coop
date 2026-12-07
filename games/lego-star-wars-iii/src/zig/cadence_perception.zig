@@ -5,9 +5,12 @@ const read = s.read;
 extern fn entities_allocation_live(usize, u32) c_int;
 pub export var clonewars_script_attack_target_debug: [4]u32 = @splat(0);
 pub export var clonewars_script_assigned_target_debug: [4]u32 = @splat(0);
+pub export var clonewars_paired_action_target_debug: [4]u32 = @splat(0);
 pub extern fn swamp_script_fallback_thunk() void;
+pub extern fn paired_action_target_thunk() void;
 export const swamp_script_cache_continue: usize = 0x899b00;
 export const swamp_script_fallback_continue: usize = 0x899b02;
+export const paired_action_target_continue: usize = 0x875d02;
 
 pub export fn swamp_script_fallback(actor: usize) c_int {
     const saved = s.win.GetLastError();
@@ -55,6 +58,34 @@ comptime {
         \\1:  popal
         \\    popfl
         \\    jmp *_swamp_script_fallback_continue
+        \\.globl _paired_action_target_thunk
+        \\_paired_action_target_thunk:
+        \\    pushfl
+        \\    pushal
+        \\    movl %esp,%edx
+        \\    subl $544,%esp
+        \\    andl $-16,%esp
+        \\    movl %edx,512(%esp)
+        \\    fxsave (%esp)
+        \\    fninit
+        \\    movl $0x1f80,516(%esp)
+        \\    ldmxcsr 516(%esp)
+        \\    subl $8,%esp
+        \\    pushl 28(%edx)
+        \\    pushl 4(%edx)
+        \\    cld
+        \\    call _cadence_paired_action_target
+        \\    addl $16,%esp
+        \\    movl 512(%esp),%edx
+        \\    movl %eax,28(%edx)
+        \\    fxrstor (%esp)
+        \\    movl %edx,%esp
+        \\    popal
+        \\    popfl
+        \\    movl %eax,%ebx
+        \\    addl $0x3c,%esp
+        \\    testl %ebx,%ebx
+        \\    jmp *_paired_action_target_continue
     );
 }
 
@@ -149,6 +180,15 @@ pub export fn cadence_script_assigned_target(actor: usize, local_target: usize) 
     return scriptTarget(actor, local_target, p.SYNC_PERCEPTION_SCRIPT_ASSIGNED_TARGET, &clonewars_script_assigned_target_debug);
 }
 
+pub export fn cadence_paired_action_target(actor: usize, local_target: usize) usize {
+    // Both animations attach through the target chosen here, before either action starts.
+    const saved = s.win.GetLastError();
+    defer s.win.SetLastError(saved);
+    var op: s.Lease = undefined;
+    if (!s.ready(&op) or !s.valid(actor, 0x1440) or (actor != read(usize, 0xfb4940) and actor != read(usize, 0xfb4944))) return local_target;
+    return canonicalTarget(&op, actor, local_target, p.SYNC_PERCEPTION_PAIRED_ACTION_TARGET, &clonewars_paired_action_target_debug);
+}
+
 fn scriptTarget(actor: usize, local_target: usize, flags: u16, debug: *[4]u32) usize {
     const saved = s.win.GetLastError();
     defer s.win.SetLastError(saved);
@@ -158,27 +198,35 @@ fn scriptTarget(actor: usize, local_target: usize, flags: u16, debug: *[4]u32) u
     if (character != 321 and character != 333) return local_target;
     // While both heroes await respawn, a stale fallback is not a combat target.
     if (flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET and defeatedHero(0xfb4940, 191) and defeatedHero(0xfb4944, 156)) return local_target;
+    return canonicalTarget(&op, actor, local_target, flags, debug);
+}
 
+fn canonicalTarget(op: *const s.Lease, actor: usize, local_target: usize, flags: u16, debug: *[4]u32) usize {
+    const paired = flags == p.SYNC_PERCEPTION_PAIRED_ACTION_TARGET;
+    const fallback = if (paired) 0 else local_target;
     var input = std.mem.zeroes(p.SyncPrimaryPerceptionState);
     const clock = read(u32, 0xfb4b6c);
     input.clock = clock;
     input.target_slot = std.math.maxInt(u32);
     s.entities_update();
-    if (!s.live(&op)) return local_target;
+    if (!s.live(op)) return fallback;
     if (s.journal.host != 0 and local_target != 0 and
-        (!s.valid(local_target, 0x1440) or !describeTarget(&op, &input, local_target)))
+        (!s.valid(local_target, 0x1440) or !describeTarget(op, &input, local_target)))
     {
-        reject(&op, actor, debug);
-        return local_target;
+        reject(op, actor, debug);
+        return fallback;
     }
     _ = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_PRIMARY_PERCEPTION, flags, 0, 0, @ptrCast(&input), debug);
-    if (!s.live(&op) or s.journal.failed != 0 or s.journal.host != 0) return local_target;
+    if (!s.live(op) or s.journal.failed != 0) return fallback;
+    if (s.journal.host != 0) return local_target;
 
     const target = resolveTarget(&input);
-    if (!s.live(&op)) return local_target;
-    if (input.clock != clock or (input.target_slot != std.math.maxInt(u32) and !s.valid(target, 0x1440))) {
-        reject(&op, actor, debug);
-        return local_target;
+    if (!s.live(op)) return fallback;
+    if (input.clock != clock or (input.target_slot != std.math.maxInt(u32) and
+        !(if (paired) targetLive(target) else s.valid(target, 0x1440))))
+    {
+        reject(op, actor, debug);
+        return fallback;
     }
     debug[2] +%= @intFromBool(target != local_target);
     return target;

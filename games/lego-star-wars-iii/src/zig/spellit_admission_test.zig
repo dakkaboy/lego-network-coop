@@ -227,6 +227,7 @@ pub fn main() void {
     gunganManagerOmission(frame, actor);
     gunganHostManagerNoOp(frame, actor);
     gunganAction100Admission(frame, actor);
+    rookiesAction100Skip(frame, actor);
 }
 
 fn corridorPanelEndOfFrame(frame: *p.SyncFrame, rex: usize) void {
@@ -371,6 +372,48 @@ fn gunganAction100Admission(frame: *p.SyncFrame, player: usize) void {
         begin(frame, false);
         _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         check(@src(), admission.spellit_gungan_action100_admitted(player) == @intFromBool(scenario == 0));
+        check(@src(), s.fire_task_cursor == 1 and fault == 0 and s.journal.failed == 0);
+        finish();
+    }
+}
+
+fn rookiesAction100Skip(frame: *p.SyncFrame, player: usize) void {
+    const gate = @import("cadence_gate.zig");
+    const next_actor = @intFromPtr(&actors[1]);
+    win.store(i32, 0xe6afb8, 100);
+    defer {
+        win.store(usize, 0xfb4940, 0);
+        win.store(usize, 0xfb4944, 0);
+        win.store(i32, 0xe6afb8, 0);
+    }
+    var motion = std.mem.zeroes(p.SyncCharacterMotionState);
+    motion.clock = 51;
+    motion.support_material_flags = p.SYNC_SUPPORT_ABSENT;
+    var debug: [4]u32 = @splat(0);
+    for (0..8) |scenario| {
+        const cody = scenario == 5;
+        win.store(u16, player + 0x2f4, switch (scenario) {
+            6 => 0xffff,
+            7 => 11,
+            else => 10,
+        });
+        frame.level = if (scenario == 4) 15 else 16;
+        win.store(usize, 0xfb4940, if (cody) 0 else player);
+        win.store(usize, 0xfb4944, if (cody) player else next_actor);
+        win.store(i16, player + 0xdc0, if (cody) 160 else 156);
+        win.store(i16, next_actor + 0xdc0, if (cody) 163 else 160);
+        begin(frame, true);
+        _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        _ = gate.apply(next_actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        if (scenario == 1) _ = admission.cadence_spellit_admission(player, 0, 4, 0);
+        check(@src(), admission.spellit_action100_skip_required(player, 0) == 0);
+        finish();
+        if (scenario == 2) frame.fire_task_gates[1].payload.character_motion.clock = 52;
+        if (scenario == 3) frame.fire_task_gates[1].generation += 1;
+        begin(frame, false);
+        _ = gate.apply(player, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        check(@src(), admission.spellit_action100_skip_required(player, 0) == @intFromBool(scenario == 0 or cody or scenario == 6));
+        check(@src(), admission.spellit_action100_skip_required(player, 1) == 1);
         check(@src(), s.fire_task_cursor == 1 and fault == 0 and s.journal.failed == 0);
         finish();
     }
