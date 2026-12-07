@@ -81,7 +81,7 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [76]hooks.Patch {
+pub fn patches() [79]hooks.Patch {
     return [_]hooks.Patch{
         .{ .address = 0x44495d, .expected = "\x83\xb8\xec\x00\x00\x00\x00\x0f\x84\xe5\x01\x00\x00", .target = @intFromPtr(&@import("gor_grab_support.zig").gor_grab_support_thunk) },
         .{ .address = 0x9ed2c8, .expected = "\x83\xf8\xff\x74\x20", .target = @intFromPtr(&@import("gor_environment_contact.zig").gor_environment_query_thunk) },
@@ -120,6 +120,9 @@ pub fn patches() [76]hooks.Patch {
         .{ .address = 0x84bc9d, .expected = "\x0f\xb7\x86\xf4\x02\x00\x00\x66\x83\xf8\xff\x74\x2f\x8b\x15\xf8\x5e\xe7\x00\x0f\xbf\xc8\x8b\xc1\xc1\xe0\x04\x8b\x44\x10\x08\x83\xe0\x04\x33\xd2\x0b\xc2\x75\x14\x3b\x0d\xcc\xae\xe6\x00\x74\x0c\x3b\x0d\xd0\xae\xe6\x00\x0f\x85\x95\x01\x00\x00", .target = @intFromPtr(&@import("force_request.zig").force_request_action_thunk) },
         .{ .address = 0x84bcfd, .expected = "\x85\xc0\x74\x30\x8b\x03", .target = @intFromPtr(&@import("force_request.zig").force_request_available_thunk) },
         .{ .address = 0x84bd0d, .expected = "\x85\xc0\x75\x10\x8b\x03", .target = @intFromPtr(&@import("force_request.zig").force_request_first_target_thunk) },
+        .{ .address = 0x865bf9, .expected = "\x8b\x96\x08\x0f\x00\x00\xf7\x42\x14\x10\x20\x00\x00\x0f\x85\x83\x05\x00\x00", .target = @intFromPtr(&@import("force_locomote.zig").force_locomote_search_thunk) },
+        .{ .address = 0x86606f, .expected = "\x8b\xf8\x85\xff\x74\x4e", .target = @intFromPtr(&@import("force_locomote.zig").force_locomote_owner_thunk) },
+        .{ .address = 0x86608e, .expected = "\x85\xc0\x74\x31\x8b\x48\x18", .target = @intFromPtr(&@import("force_locomote.zig").force_locomote_node_thunk) },
         .{ .address = 0x84adc6, .expected = "\xf6\xc4\x01\x0f\x85\xc9\x04\x00\x00", .target = @intFromPtr(&@import("force_request.zig").force_release_expired_thunk) },
         .{ .address = 0x7bf8d4, .expected = "\xf6\xc4\x05\x7b\xcf", .target = @intFromPtr(&@import("force_request.zig").force_throw_admission_thunk) },
         .{ .address = 0x804aa5, .expected = "\x85\xc0\x0f\x85\x2d\x02\x00\x00", .target = @intFromPtr(&@import("tube_contact.zig").tube_hold_thunk) },

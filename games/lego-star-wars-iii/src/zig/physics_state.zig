@@ -36,6 +36,7 @@ fn sourceWord(value: ?*const p.SyncPhysicsChoice) u32 {
     return switch (choice.kind) {
         p.SYNC_PHYSICS_BLUE_SHADOW_BLAST, p.SYNC_PHYSICS_SHOCK_BLAST => choice.payload.blast.slot,
         p.SYNC_PHYSICS_BREAKUP_BASIS => choice.payload.breakup_basis.name_hash[0],
+        p.SYNC_PHYSICS_LANDING_SOCKET => choice.payload.landing_socket.source,
         p.SYNC_PHYSICS_BREAKUP_SCALE, p.SYNC_PHYSICS_EFFECT_BIRTH, p.SYNC_PHYSICS_EFFECT_STEP, p.SYNC_PHYSICS_EFFECT_REST => choice.payload.basic.name_hash[0],
         p.SYNC_PHYSICS_SPELLIT_BODY_BASIS, p.SYNC_PHYSICS_SPELLIT_BODY_MOTION => choice.payload.spellit_body.key[0],
         else => if (choice.kind >= p.SYNC_PHYSICS_SPELLIT_SEED) choice.payload.world.source_name[0] else choice.payload.basic.name_hash[0],

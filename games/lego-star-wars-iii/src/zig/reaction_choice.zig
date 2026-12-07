@@ -106,6 +106,18 @@ pub export fn reaction_apply_choice(actor: usize, output: *u32) void {
             s.failed(&op, actor, entry, action, source, 8, local_clip);
             return;
         }
+        // A landing-pad strike can deal damage without reaching the clip selector on the host.
+        if (entry) |e| {
+            const clip = &e.payload.clip;
+            if (s.journal.frame.?.level == 37 and matches and source == 0 and
+                e.kind == p.SYNC_REACTION_CLIP and e.character == 338 and clip.selection.clip == -2 and
+                s.attacker != 0 and s.victim == actor and validation.valid(e) and
+                s.entities_actor(clip.arena_attacker_slot, clip.arena_attacker_generation) == s.attacker and s.live(&op))
+            {
+                output.* = std.math.maxInt(u32);
+                return;
+            }
+        }
         const journal_action = if (entry) |e| matched: {
             const level = s.journal.frame.?.level;
             const caller = s.combat_damage_native_caller();

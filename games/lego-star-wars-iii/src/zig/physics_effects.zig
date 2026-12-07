@@ -561,6 +561,11 @@ pub export fn physics_input_install() c_int {
     const prefixes = [2][6]u8{ .{ 0x56, 0x57, 0x8b, 0x7c, 0x24, 0x0c }, .{ 0x56, 0x68, 0x98, 0xf4, 0xe5, 0 } };
     const update_prefix = [_]u8{ 0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0 };
     const eviction_prefix = [_]u8{ 0xf7, 0x80, 0x1c, 1, 0, 0, 0, 2, 0, 0, 0x75, 7 };
+    const socket = @import("landing_socket.zig");
+    if (!readable(socket.query_site, socket.query_prefix.len) or
+        !std.mem.eql(u8, &read([socket.query_prefix.len]u8, socket.query_site), socket.query_prefix) or
+        !readable(socket.commit_site, socket.commit_prefix.len) or
+        !std.mem.eql(u8, &read([socket.commit_prefix.len]u8, socket.commit_site), socket.commit_prefix)) return 0;
     if (!readable(0x742051, eviction_prefix.len) or !equal(&read([eviction_prefix.len]u8, 0x742051), &eviction_prefix)) return 0;
     const rest_prefix = [_]u8{ 0xf6, 0xc4, 0x41, 0x0f, 0x85, 0xfc, 8, 0, 0 };
     if (!readable(0x743bb0, 6) or !equal(&read([6]u8, 0x743bb0), &update_prefix) or !readable(0x743ca8, 9) or !equal(&read([9]u8, 0x743ca8), &rest_prefix)) return 0;
@@ -586,6 +591,8 @@ pub export fn physics_input_install() c_int {
     }
     if (!patch(0x905f33, 5, @intFromPtr(&physics_breakup_launch_thunk), true)) return 0;
     if (!patch(0x742051, eviction_prefix.len, @intFromPtr(&physics_effect_eviction_thunk), false)) return 0;
+    if (!patch(socket.query_site, socket.query_prefix.len, @intFromPtr(&socket.landing_socket_query_thunk), false) or
+        !patch(socket.commit_site, socket.commit_prefix.len, @intFromPtr(&socket.landing_socket_commit_thunk), false)) return 0;
     if (!@import("blue_shadow_blast.zig").install()) return 0;
     state.clonewars_physics_input_debug[4] = 3;
     return 1;

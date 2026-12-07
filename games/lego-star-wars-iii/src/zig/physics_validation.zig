@@ -26,6 +26,7 @@ pub fn sameSource(a: *const p.SyncPhysicsChoice, b: *const p.SyncPhysicsChoice) 
     const first = std.mem.asBytes(&a.payload);
     const second = std.mem.asBytes(&b.payload);
     switch (a.kind) {
+        p.SYNC_PHYSICS_LANDING_SOCKET => return a.payload.landing_socket.source == b.payload.landing_socket.source,
         p.SYNC_PHYSICS_EFFECT_STEP, p.SYNC_PHYSICS_EFFECT_REST => return std.mem.eql(u8, first[0..20], second[0..20]) and std.mem.eql(u32, a.payload.basic.recipe[1..], b.payload.basic.recipe[1..]),
         p.SYNC_PHYSICS_RTS_GENERATOR => return std.mem.eql(u8, first[0..24], second[0..24]),
         p.SYNC_PHYSICS_RTS_ORDER => return std.mem.eql(u8, first[0..16], second[0..16]) and std.mem.eql(u32, &a.payload.rts_order.source_key, &b.payload.rts_order.source_key),
@@ -57,6 +58,11 @@ pub fn vehicleSite(site: u32) bool {
 pub fn valid(choice: *const p.SyncPhysicsChoice) bool {
     const u = &choice.payload;
     switch (choice.kind) {
+        p.SYNC_PHYSICS_LANDING_SOCKET => {
+            const pos = u.landing_socket.position;
+            return choice.site == 0x866654 and u.landing_socket.source >= 1 and u.landing_socket.source <= 3 and v.finite(pos) and pos[0] > -32 and pos[0] < -19 and
+                pos[1] > -6 and pos[1] < 8 and pos[2] > -38 and pos[2] < -20 and emptyTail(choice, 28);
+        },
         p.SYNC_PHYSICS_SHOCK_BLAST => {
             const blast = &u.blast;
             const w = &blast.words;

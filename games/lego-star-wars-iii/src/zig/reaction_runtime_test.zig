@@ -141,7 +141,11 @@ fn nativeRange(a: usize, b: usize, reach: f32) callconv(.c) c_int {
     return @intFromBool(@abs(win.load(f32, a + 0x24) - win.load(f32, b + 0x24)) <= reach + win.load(f32, a + 0x1088) + win.load(f32, b + 0x1088));
 }
 fn nativeHit(a: usize, b: usize, one: u32, flags: u32, zero: u32, last: u32) callconv(.c) u32 {
-    check(@src(), a == target and b == actor and one == 1 and flags == (if (mode == 53) @as(u32, 0x100010a) else 0x400000) and zero == 0 and last == 1);
+    check(@src(), a == target and b == actor and one == 1 and flags == @as(u32, switch (mode) {
+        53 => 0x100010a,
+        54, 55 => 0x100090c,
+        else => 0x400000,
+    }) and zero == 0 and last == 1);
     hit_calls += 1;
     if (mode >= 50 and mode <= 52) {
         check(@src(), win.load(i16, actor + 0x2f4) == 65);
@@ -156,6 +160,14 @@ fn nativeHit(a: usize, b: usize, one: u32, flags: u32, zero: u32, last: u32) cal
     if (mode == 25 or mode == 53) {
         selected_clip = if (client) 9 else 7;
         choice.reaction_apply_choice(actor, &selected_clip);
+    }
+    if (mode == 54 or mode == 55) {
+        check(@src(), win.load(i8, actor + 0xdde) == 4);
+        if (client or mode == 54) {
+            selected_clip = if (client) 73 else std.math.maxInt(u32);
+            choice.reaction_apply_choice(actor, &selected_clip);
+        }
+        win.store(i8, actor + 0xdde, 3);
     }
     return 13;
 }
@@ -742,6 +754,7 @@ pub fn main() void {
     vindiLandingReactionClip();
     arenaBeforeHit();
     blueShadowLiftContact();
+    lairLandingContact();
     blueShadowRexContact();
     actionTraceChecks();
 }
@@ -787,19 +800,49 @@ fn blueShadowLiftContact() void {
         var token = tokenFor();
         var lease: s.Lease = undefined;
         begin(&token, &lease, 1);
-        check(@src(), arena.liftContact(target, actor, 1, 0x100010a, 0, 1) == 13);
+        check(@src(), arena.weaponContact(target, actor, 1, 0x100010a, 0, 1) == 13);
         check(@src(), frame.reaction_count == 1 and r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0);
 
         client = true;
         token.release += 1;
         begin(&token, &lease, 0);
-        if (local_contact) check(@src(), arena.liftContact(target, actor, 1, 0x100010a, 0, 1) == 13);
+        if (local_contact) check(@src(), arena.weaponContact(target, actor, 1, 0x100010a, 0, 1) == 13);
         check(@src(), arena.reaction_drain_contact_hits() != 0);
         check(@src(), hit_calls == 2 and selected_clip == 7 and win.load(f32, actor + 0xd3c) != 2.5);
-        check(@src(), arena.liftContact(target, actor, 1, 0x100010a, 0, 1) == 0 and hit_calls == 2);
+        check(@src(), arena.weaponContact(target, actor, 1, 0x100010a, 0, 1) == 0 and hit_calls == 2);
         check(@src(), r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0 and fault == 0);
     }
 }
+fn lairLandingContact() void {
+    for ([_]u32{ 54, 55 }) |variant| {
+        mode = variant;
+        setup();
+        clearDebug();
+        source = 0;
+        frame.level = 37;
+        frame.sequence = 3930;
+        win.store(i16, target + 0xdc0, 197);
+        win.store(i16, actor + 0xdc0, 338);
+        win.store(i16, actor + 0x2f4, -1);
+        win.store(i8, actor + 0xdde, 4);
+        var token = tokenFor();
+        var lease: s.Lease = undefined;
+        begin(&token, &lease, 1);
+        check(@src(), arena.weaponContact(target, actor, 1, 0x100090c, 0, 1) == 13);
+        check(@src(), frame.reaction_count == 1 and win.load(i8, actor + 0xdde) == 3);
+        check(@src(), frame.reactions[0].payload.clip.selection.clip == if (variant == 54) @as(i32, -1) else -2);
+        check(@src(), r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0);
+
+        client = true;
+        token.release += 1;
+        win.store(i8, actor + 0xdde, 4);
+        begin(&token, &lease, 0);
+        check(@src(), arena.weaponContact(target, actor, 1, 0x100090c, 0, 1) == 13);
+        check(@src(), hit_calls == 2 and selected_clip == std.math.maxInt(u32) and win.load(i8, actor + 0xdde) == 3);
+        check(@src(), r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0 and fault == 0);
+    }
+}
+
 fn actionTraceChecks() void {
     const trace = @import("native_action_trace.zig");
     const fixture = @import("native_action_trace_fixture.zig");

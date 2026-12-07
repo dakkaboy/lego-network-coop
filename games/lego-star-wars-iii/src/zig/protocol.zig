@@ -389,6 +389,14 @@ pub const SyncAimBaseState = extern struct {
     reserved: u32,
 };
 
+pub const SyncForceLocomoteChoice = extern struct {
+    clock: u32,
+    reserved: u32 = 0,
+    name: [2]u32 = @splat(0),
+};
+
+pub const SyncForceLocomoteStage = enum(u16) { owner = 7, node = 8 };
+
 pub const SyncForceQueryState = extern struct {
     caster_slot: u32,
     caster_generation: u32,
@@ -500,6 +508,7 @@ const FireTaskPayload = extern union {
     aim: SyncAimTaskState,
     competitor: SyncRtsCompetitorState,
     force: SyncForceQueryState,
+    force_locomote: SyncForceLocomoteChoice,
     aim_base: SyncAimBaseState,
     tube_position: [3]f32,
     melee_contact: SyncMeleeContact,
@@ -702,6 +711,12 @@ const PhysicsBlast = extern struct {
     words: [16]u32,
 };
 
+const PhysicsLandingSocket = extern struct {
+    clock: u32,
+    source: u32,
+    position: [3]f32,
+};
+
 const PhysicsPayload = extern union {
     basic: PhysicsBasic,
     world: SyncPhysicsWorldInput,
@@ -716,6 +731,7 @@ const PhysicsPayload = extern union {
     rts_order: SyncPhysicsRtsOrderInput,
     rts_generator: SyncPhysicsRtsGeneratorInput,
     blast: PhysicsBlast,
+    landing_socket: PhysicsLandingSocket,
 };
 
 pub const SyncPhysicsChoice = extern struct {
@@ -956,6 +972,7 @@ pub const SYNC_PHYSICS_EFFECT_STEP: c_int = 24;
 pub const SYNC_PHYSICS_EFFECT_REST: c_int = 25;
 pub const SYNC_PHYSICS_BLUE_SHADOW_BLAST: c_int = 26;
 pub const SYNC_PHYSICS_SHOCK_BLAST: c_int = 27;
+pub const SYNC_PHYSICS_LANDING_SOCKET: c_int = 28;
 
 pub const enum_SyncPhysicsChoiceKind = c_int;
 
@@ -985,7 +1002,7 @@ pub const SYNC_PROFILE_BYTES = @as(c_int, 0xb5c0);
 
 pub const SYNC_LAYOUT_VERSION = @as(c_int, 55);
 
-pub const SYNC_WIRE_VERSION = @as(c_int, 249);
+pub const SYNC_WIRE_VERSION = @as(c_int, 250);
 
 pub const SYNC_NATIVE_SPAN_PLAN_MASK = @as(c_uint, 7);
 

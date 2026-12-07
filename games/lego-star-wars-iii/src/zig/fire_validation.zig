@@ -81,10 +81,13 @@ pub fn valid(g: *const p.SyncFireTaskGate) bool {
             return g.action == 0 and g.value == 1 and (g.character == 321 or g.character == 333) and zeros(data.storage[4..])
         else if (g.flags == 6)
             return g.action == 0 and boolean and (g.character == 197 or g.character == 198) and zeros(&data.storage)
-        else
-            return (g.flags <= 2 or (g.flags == 3 and (g.character == 321 or g.character == 333)) or
-                (g.flags == 4 and (g.character == 181 or g.character == 184))) and g.action == 0 and boolean and
-                @import("force_primary_target.zig").valid(g.flags, g.value, std.mem.bytesToValue(@import("force_primary_target.zig").Target, data.storage[0..16])),
+        else if (g.flags == @backingInt(p.SyncForceLocomoteStage.owner) or g.flags == @backingInt(p.SyncForceLocomoteStage.node)) {
+            const choice = data.force_locomote;
+            return g.action == 0 and boolean and (g.character == 197 or g.character == 198) and choice.reserved == 0 and
+                (if (g.value == 0) choice.name[0] == 0 and choice.name[1] == 0 else choice.name[0] != 0 and choice.name[1] != 0);
+        } else return (g.flags <= 2 or (g.flags == 3 and (g.character == 321 or g.character == 333)) or
+            (g.flags == 4 and (g.character == 181 or g.character == 184))) and g.action == 0 and boolean and
+            @import("force_primary_target.zig").valid(g.flags, g.value, std.mem.bytesToValue(@import("force_primary_target.zig").Target, data.storage[0..16])),
         p.SYNC_ACTOR_TUBE_CONTACT => return g.flags <= 3 and g.action == 0 and boolean and
             (if (g.flags == 2) zeros(&data.storage) else v.finite(data.tube_position)),
         p.SYNC_ACTOR_PROJECTILE_BRANCH => return g.action == 0 and data.projectile_branch[1] != 0 and

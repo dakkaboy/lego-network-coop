@@ -51,10 +51,42 @@ pub export fn force_request_entry(actor: usize, native_new: c_int) c_int {
     if (s.ready(&lease) and s.valid(actor, 0x1440) and s.read(u32, actor + 0x50) & 0x200 != 0 and
         landingPlayer(actor, s.journal.frame.?.level, s.read(u16, actor + 0xdc0)))
     {
+        if (s.journal.host == 0) skipEmptyLandingSearch(&lease, actor);
         const new = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, @backingInt(Stage.landing_request), 0, native_new, null, &clonewars_landing_force_request_debug);
         return if (!s.live(&lease)) 0 else if (new != 0) 1 else -1;
     }
     return force_request_begin(actor);
+}
+
+fn skipEmptyLandingSearch(lease: *const s.Lease, actor: usize) void {
+    const frame = s.journal.frame.?;
+    const cursor = s.fire_task_cursor;
+    if (cursor + 1 >= frame.fire_task_gate_count) return;
+    const search = &frame.fire_task_gates[cursor];
+    const request = &frame.fire_task_gates[cursor + 1];
+    if (search.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or search.flags != @backingInt(p.SyncForceLocomoteStage.owner) or
+        search.action != 0 or search.value != 0 or search.payload.force_locomote.clock != s.read(u32, 0xfb4b6c) or
+        request.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or request.flags != @backingInt(Stage.landing_request) or request.action != 0 or
+        search.slot != request.slot or search.generation != request.generation) return;
+    if (s.entities_resolve_reference(&s.reference(request)) == actor and s.live(lease)) s.fire_task_cursor += 1;
+}
+
+pub fn landingRequestWithoutBuild(lease: *const s.Lease, actor: usize, stage: u32, clock: u32) bool {
+    const frame = s.journal.frame.?;
+    const cursor = s.fire_task_cursor;
+    if (s.journal.host != 0 or stage < 4 or cursor == 0 or cursor + 2 >= frame.fire_task_gate_count or
+        !landingPlayer(actor, frame.level, s.read(u16, actor + 0xdc0))) return false;
+    const motion = &frame.fire_task_gates[cursor - 1];
+    if (motion.kind != p.SYNC_ACTOR_CHARACTER_MOTION or motion.payload.character_motion.clock != clock) return false;
+    for ([_]Stage{ .landing_request, .area, .action }, [_]c_int{ 1, 1, 0 }, frame.fire_task_gates[cursor .. cursor + 3]) |flag, value, *entry| {
+        if (entry.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or entry.flags != @backingInt(flag) or entry.action != 0 or entry.value != value or
+            entry.slot != motion.slot or entry.generation != motion.generation) return false;
+    }
+    for (frame.fire_task_gates[cursor + 3 .. frame.fire_task_gate_count]) |*entry| {
+        if (entry.kind == p.SYNC_ACTOR_SPELLIT_ADMISSION and entry.slot == motion.slot and
+            entry.generation == motion.generation and entry.payload.state.repeat == clock) return false;
+    }
+    return s.entities_resolve_reference(&s.reference(motion)) == actor and s.live(lease);
 }
 
 pub fn eligible(actor: usize, stage: Stage, local: bool) bool {

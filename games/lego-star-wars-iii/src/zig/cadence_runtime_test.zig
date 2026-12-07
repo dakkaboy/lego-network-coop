@@ -431,7 +431,7 @@ export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_in
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 76);
+    check(@src(), patches.len == 79);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -3238,6 +3238,153 @@ fn landingForceRequest() void {
     check(@src(), request.eligible(actor, .area, false) and request.eligible(actor, .action, false) and request.eligible(actor, .available, false));
     check(@src(), request.force_request_entry(actor, 1) == -1 and s.fire_task_cursor == 5);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+
+    const admission = @import("spellit_admission.zig").cadence_spellit_admission;
+    var motion = std.mem.zeroes(p.SyncCharacterMotionState);
+    var debug: [4]u32 = @splat(0);
+    motion.clock = 1592;
+    put(0xfb4b6c, motion.clock);
+    frame.sequence = 1591;
+    token.sequence = frame.sequence;
+    client = false;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+    check(@src(), request.force_request_entry(actor, 1) == 1);
+    check(@src(), request.eligible(actor, .area, true) and !request.eligible(actor, .action, false));
+    check(@src(), frame.fire_task_gate_count == 4 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+    check(@src(), !request.landingRequestWithoutBuild(&lease, actor, 4, motion.clock - 1));
+    check(@src(), admission(actor, 0, 4, 1) == 0 and admission(actor, 0, 5, 1) == 0 and s.fire_task_cursor == 1);
+    check(@src(), request.force_request_entry(actor, 0) == 1);
+    check(@src(), request.eligible(actor, .area, false) and !request.eligible(actor, .action, true));
+    check(@src(), s.fire_task_cursor == 4 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+}
+
+fn landingLocomoteTarget() void {
+    const locomote = @import("force_locomote.zig");
+    mode = 58;
+    setup();
+    frame.level = 37;
+    frame.sequence = 65761;
+    win.store(i16, actor + 0xdc0, 198);
+    put(actor + 0x50, 0x200);
+    put(0xfb4944, actor);
+    put(0xfb4b6c, 65762);
+    put(0xe901fc, provider);
+    put(0xe90184, registry);
+    put(0xfb4a20, world);
+    put(provider + 0x38, 0);
+    put(registry + 0x28, 1);
+    put(world + 0x400, table);
+    put(table, table + 4);
+    put(table + 4, manager);
+    put(manager, 0xad9b0c);
+    const guest_gizmo = gizmo + 0x400;
+    const light_gizmo = gizmo + 0x800;
+    for ([_]usize{ gizmo, guest_gizmo, light_gizmo }, [_][]const u8{ "assemble_signal\x00", "assemble_signal\x00", "locomote_Beacon\x00" }) |address, label| {
+        put(address, 0xada0ec);
+        @memcpy(@as([*]u8, @ptrFromInt(address + 0x30))[0..label.len], label);
+    }
+    const guest_node = node + 0x400;
+    for ([_]usize{ gizmo, guest_gizmo }, [_]usize{ node, guest_node }, 0..) |owner, part, index| {
+        const props = component + index * 0x100;
+        const behavior = wrapper + index * 0x400;
+        put(owner + 0x80, props);
+        put(props + 0x2c, part);
+        put(part + 8, model);
+        put(part + 0x18, behavior);
+        put(behavior, 0xada2d0);
+        put(behavior + 0x370, owner);
+    }
+    put(manager + 0x24, gizmo);
+    put(model + 0x3c, receiver);
+    put(receiver + 0x1a0, body);
+    put(body + 0x28, receiver);
+    put(body + 0x1c, name);
+    @memcpy(@as([*]u8, @ptrFromInt(name))[0..17], "force_dish_loco2\x00");
+
+    var token: Token = .{
+        .owner = actor,
+        .owner_nonce = 1,
+        .cohort_nonce = 0,
+        .thread = win.GetCurrentThreadId(),
+        .release = frame.epoch,
+        .epoch = frame.epoch,
+        .sequence = frame.sequence,
+        .frame = @intFromPtr(frame),
+    };
+    var lease: s.Lease = undefined;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), locomote.force_locomote_owner(actor, gizmo) == gizmo);
+    check(@src(), locomote.force_locomote_node(actor, gizmo, node) == node);
+    check(@src(), locomote.force_locomote_owner(actor, 0) == 0 and frame.fire_task_gate_count == 3);
+    for (frame.fire_task_gates[0..3]) |*entry| check(@src(), @import("fire_validation.zig").valid(entry));
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    put(manager + 0x24, light_gizmo);
+    put(light_gizmo + 0x24, guest_gizmo);
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), locomote.force_locomote_search_required(other) == 0);
+    put(0xfb4b6c, 65761);
+    check(@src(), locomote.force_locomote_search_required(actor) == 0);
+    put(0xfb4b6c, 65762);
+    check(@src(), locomote.force_locomote_search_required(actor) == 1 and s.fire_task_cursor == 0);
+    check(@src(), locomote.force_locomote_owner(actor, light_gizmo) == guest_gizmo);
+    check(@src(), locomote.force_locomote_node(actor, guest_gizmo, 0) == guest_node);
+    check(@src(), locomote.force_locomote_search_required(actor) == 0);
+    check(@src(), locomote.force_locomote_owner(actor, guest_gizmo) == 0);
+    check(@src(), s.fire_task_cursor == 3 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+
+    const request = @import("force_request.zig");
+    put(actor + 0x50, 0x200);
+    put(0xfb4b6c, 85412);
+    frame.sequence = 85411;
+    token.sequence = frame.sequence;
+    client = false;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), request.force_request_entry(actor, 1) == 1);
+    check(@src(), request.eligible(actor, .area, true) and !request.eligible(actor, .action, false));
+    check(@src(), frame.fire_task_gate_count == 3 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), locomote.force_locomote_owner(actor, light_gizmo) == 0 and s.fire_task_cursor == 0);
+    check(@src(), request.force_request_entry(actor, 0) == 1);
+    check(@src(), request.eligible(actor, .area, false) and !request.eligible(actor, .action, true));
+    check(@src(), s.fire_task_cursor == 3 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+
+    put(0xfb4b6c, 10842);
+    frame.sequence = 10841;
+    token.sequence = frame.sequence;
+    client = false;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), locomote.force_locomote_owner(actor, 0) == 0);
+    check(@src(), request.force_request_entry(actor, 1) == 1);
+    check(@src(), request.eligible(actor, .area, true) and request.eligible(actor, .action, true) and request.eligible(actor, .available, true));
+    check(@src(), frame.fire_task_gate_count == 5 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), request.force_request_entry(actor, 1) == 1 and s.fire_task_cursor == 2);
+    check(@src(), request.eligible(actor, .area, false) and request.eligible(actor, .action, false) and request.eligible(actor, .available, false));
+    check(@src(), s.fire_task_cursor == 5 and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+
+    frame.fire_task_gates[0].payload.force_locomote.clock -= 1;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    _ = request.force_request_entry(actor, 1);
+    check(@src(), s.fire_task_cursor == 0 and fault == 14 and ci.cadence_finish() == 0 and ci.cadence_abort_frame(&lease) != 0);
 }
 
 pub fn main() void {
@@ -3514,4 +3661,5 @@ fn arenaRunRandomChecks() void {
     gorGrabSupport();
     gorEnvironmentContact();
     landingForceRequest();
+    landingLocomoteTarget();
 }

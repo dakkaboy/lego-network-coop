@@ -8,6 +8,7 @@ const native: *const fn (usize, usize, u32, u32, u32, u32) callconv(.c) u32 = @p
 extern fn constructor_lexical_seh(usize, *const fn (usize) callconv(.c) usize, *const fn (usize) callconv(.c) void) usize;
 const arena_hit_flags = 0x400000;
 const lift_hit_flags = 0x100010a;
+const landing_hit_flags = 0x100090c;
 const Hit = struct { attacker: usize, victim: usize, flags: u32, previous_attacker: usize, previous_victim: usize };
 pub export var clonewars_arena_hit_debug: [6]u32 = @splat(0);
 pub export var clonewars_arena_hit_failure: [12]u32 = @splat(0);
@@ -135,10 +136,17 @@ pub export fn reaction_arena_contact_hit(attacker: usize, victim: usize) c_int {
     return @intFromBool(record(&op, attacker, victim, arena_hit_flags) != null);
 }
 
-pub fn liftContact(attacker: usize, victim: usize, amount: u32, flags: u32, reserved: u32, effect: u32) callconv(.c) u32 {
+pub fn weaponContact(attacker: usize, victim: usize, amount: u32, flags: u32, reserved: u32, effect: u32) callconv(.c) u32 {
     var op: s.Lease = undefined;
-    if (amount != 1 or flags != lift_hit_flags or reserved != 0 or effect != 1 or !s.get(&op) or !s.active or
-        s.journal.frame.?.level != 74 or !liftActors(attacker, victim)) return native(attacker, victim, amount, flags, reserved, effect);
+    if (amount != 1 or reserved != 0 or effect != 1 or !s.get(&op) or !s.active)
+        return native(attacker, victim, amount, flags, reserved, effect);
+    const tracked = switch (s.journal.frame.?.level) {
+        37 => flags == landing_hit_flags and s.valid(attacker, 0x1440) and s.valid(victim, 0x1440) and
+            read(i16, attacker + 0xdc0) == 197 and read(i16, victim + 0xdc0) == 338,
+        74 => flags == lift_hit_flags and liftActors(attacker, victim),
+        else => false,
+    };
+    if (!tracked) return native(attacker, victim, amount, flags, reserved, effect);
     if (s.journal.host != 0) return record(&op, attacker, victim, flags) orelse 0;
     const entry = s.journal.peek() orelse return 0;
     if (entry.kind != p.SYNC_REACTION_CLIP or entry.payload.clip.arena_attacker_generation == 0 or

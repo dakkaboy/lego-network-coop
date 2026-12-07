@@ -193,7 +193,8 @@ pub export fn cadence_spellit_admission(actor: usize, kind: u32, stage: u32, loc
     }
     var state = std.mem.zeroes(p.SyncFireTaskState);
     state.repeat = s.read(u32, 0xfb4b6c);
-    if (missingManagerStage(&op, actor, stage, state.repeat) or absentSwampBuildEligibility(&op, actor, stage, state.repeat)) return 0;
+    if (missingManagerStage(&op, actor, stage, state.repeat) or absentSwampBuildEligibility(&op, actor, stage, state.repeat) or
+        @import("force_request.zig").landingRequestWithoutBuild(&op, actor, stage, state.repeat)) return 0;
     const result = @import("cadence_gate.zig").apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, @intCast(stage), @intCast(kind), @intFromBool(local != 0), @ptrCast(&state), &clonewars_spellit_admission_debug);
     if (stage >= 2 and s.live(&op) and s.journal.failed == 0) {
         const debug = if (stage >= 4) &clonewars_spellit_manager_debug else &clonewars_spellit_eligibility_debug;

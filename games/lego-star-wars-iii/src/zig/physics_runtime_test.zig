@@ -2,6 +2,7 @@ const std = @import("std");
 const p = @import("protocol.zig");
 const s = @import("physics_state.zig");
 const e = @import("physics_effects.zig");
+const socket = @import("landing_socket.zig");
 const types = @import("cohort_types.zig");
 const win = @import("win32.zig");
 const support = @import("native_test_support.zig");
@@ -475,6 +476,10 @@ fn install() void {
     @memcpy(bytes(0x7427d8, 7), &[_]u8{ 0x8b, 0x8c, 0x24, 8, 2, 0, 0 });
     @memcpy(bytes(0x905f33, 5), &[_]u8{ 0xe8, 0xb8, 0x0b, 6, 0 });
     @memcpy(bytes(0x742051, 12), &[_]u8{ 0xf7, 0x80, 0x1c, 1, 0, 0, 0, 2, 0, 0, 0x75, 7 });
+    protect(socket.query_site, socket.query_prefix.len);
+    @memcpy(bytes(socket.query_site, socket.query_prefix.len), socket.query_prefix);
+    protect(socket.commit_site, socket.commit_prefix.len);
+    @memcpy(bytes(socket.commit_site, socket.commit_prefix.len), socket.commit_prefix);
     check(@src(), e.physics_input_install() != 0);
     spins = .{ 0x71ab95 +% win.load(u32, 0x71ab91), 0x71ac15 +% win.load(u32, 0x71ac11) };
 }
@@ -751,6 +756,54 @@ fn labDebrisRenderLod() void {
     @memcpy(bytes(name, 8), "fixture\x00");
 }
 
+fn landingSocket() void {
+    mode = 407;
+    setup();
+    frame.level = 37;
+    put(0xfb4b6c, 17993);
+    put(receiver, 0xada2d0);
+    put(receiver + 0x370, handle);
+    put(handle, 0xada0ec);
+    @memset(bytes(handle + 0x30, 32), 0);
+    @memcpy(bytes(handle + 0x30, 15), "assemble_signal");
+    put(resource, 0xada2d0);
+    put(resource + 0x370, pool);
+    put(pool, 0xada0ec);
+    @memset(bytes(pool + 0x30, 32), 0);
+    @memcpy(bytes(pool + 0x30, 9), "locomote1");
+    put(descriptor + 0x3c, receiver);
+    put(body + 0x28, receiver);
+    put(body + 0x1c, name);
+    @memcpy(bytes(name, 11), "loco_plug3\x00");
+
+    var dish = [3]f32{ -24.6632, 1.211363, -27.26778 };
+    const cable = [3]f32{ -24.475931, 0.3981484, -28.591496 };
+    const local_dish = [3]f32{ -24.66835, 1.211817, -27.36789 };
+    const local_cable = [3]f32{ -24.474184, 0.334675, -28.665 };
+    check(@src(), s.physics_input_begin(frame, 1) != 0);
+    check(@src(), socket.landing_socket_query(receiver, &dish, 0x86e187, 0) == 1 and frame.physics_choice_count == 0);
+    socket.landing_socket_commit(receiver, &dish, 0x86e182, 0);
+    check(@src(), frame.physics_choice_count == 0);
+    socket.landing_socket_commit(receiver, &dish, 0x86e187, 0);
+    socket.landing_socket_commit(resource, &cable, 0x86e187, descriptor);
+    check(@src(), frame.physics_choice_count == 2 and s.physics_input_finish() != 0);
+
+    var input = local_cable;
+    check(@src(), s.physics_input_begin(frame, 0) != 0);
+    check(@src(), socket.landing_socket_query(resource, &input, 0x86e187, descriptor) == 1 and std.mem.eql(f32, &input, &cable));
+    socket.landing_socket_commit(resource, &input, 0x86e187, descriptor);
+    check(@src(), s.cursor == 0);
+    input = local_dish;
+    check(@src(), socket.landing_socket_query(receiver, &input, 0x86e187, 0) == 1 and std.mem.eql(f32, &input, &dish));
+    socket.landing_socket_commit(receiver, &input, 0x86e187, 0);
+    input = local_cable;
+    check(@src(), socket.landing_socket_query(resource, &input, 0x86e187, descriptor) == 0 and std.mem.eql(f32, &input, &local_cable));
+    check(@src(), socket.landing_socket_query(resource, &input, 0x86e182, descriptor) == 1);
+    check(@src(), s.physics_input_finish() != 0);
+    @memcpy(bytes(name, 8), "fixture\x00");
+    s.physics_input_cancel();
+}
+
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 1100 and @intFromPtr(&image) < 0x700000 and @intFromPtr(&image) + image.len > 0xfc0000);
     for ([_]usize{ 0xe50000, 0xe60000, 0xfa0000, 0xfb0000 }) |address| protect(address, 0x10000);
@@ -765,6 +818,7 @@ pub fn main() void {
     labDebrisRenderLod();
     labBlast();
     rookiesShockBlast();
+    landingSocket();
     corridorRexBlast(70);
     corridorRexBlast(71);
     setup();
