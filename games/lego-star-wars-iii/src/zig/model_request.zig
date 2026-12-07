@@ -197,10 +197,11 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                         e.context.action == 0 and raw.context.action == 1));
             const lair_landing_guard_motion = frame.level == 37 and resolved == actor and
                 e.character == 338 and raw.character == 338 and e.spawn_source.producer == 0x4e94c587 and
-                e.input_mode == 1 and raw.input_mode == 1 and !capture.zero(e) and
+                e.input_mode == raw.input_mode and !capture.zero(e) and
                 @as(u32, @bitCast(e.input_x)) == @as(u32, @bitCast(raw.input_x)) and
                 @as(u32, @bitCast(e.input_z)) == @as(u32, @bitCast(raw.input_z)) and
-                e.context.action == 0 and raw.context.action == 1;
+                ((e.input_mode == 1 and e.context.action == 0 and raw.context.action == 1) or
+                    (e.input_mode == 3 and e.context.action == 0xffff and raw.context.action == 0));
             // The same Resolute ambient producer serves different native roster choices.
             const hub_ambient_landing = frame.level == 3 and resolved == actor and e.character == raw.character and
                 e.spawn_source.producer == 0xa26339a4 and e.input_mode == 3 and raw.input_mode == 3 and

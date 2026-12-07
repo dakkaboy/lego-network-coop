@@ -59,7 +59,7 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.spawn_source = .{ .producer = switch (mode) {
         80, 81 => 0xa26339a4,
         82, 83, 85...89 => 0xf4bd883d,
-        90, 91 => 0x4e94c587,
+        90, 91, 93, 94 => 0x4e94c587,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -231,7 +231,7 @@ fn run() Snapshot {
             31 => 74,
             73, 74 => 104,
             75 => 7,
-            76, 77, 90...92 => 37,
+            76, 77, 90...94 => 37,
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
@@ -243,7 +243,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...92 => 338,
+            76, 77, 82...94 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -287,7 +287,11 @@ fn run() Snapshot {
         saved[17] = 0xbeeaf3c0;
         saved[19] = 0x3e4771c0;
     }
-    if (mode >= 90) {
+    if (mode >= 93) {
+        put(provider + 0xb0, 3);
+        saved[17] = 0xbf7c3f74;
+        saved[19] = 0xbe2ead78;
+    } else if (mode >= 90) {
         saved[17] = 0x3dd7ba00;
         saved[19] = 0x3d2da600;
     }
@@ -329,7 +333,8 @@ fn run() Snapshot {
             saved[19] = @bitCast(frame.model_inputs[0].input_z);
             put(0xe63e14, 0x3f800000);
         }
-        if (mode == 91) saved[19] += 1;
+        if (mode >= 93) put(provider + 0xb0, 3);
+        if (mode == 91 or mode == 94) saved[19] += 1;
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
         win.store(u8, model_object + 0x42, 1);
@@ -355,6 +360,7 @@ fn run() Snapshot {
             42, 71, 72 => 102,
             43, 67, 73, 79, 87...89 => 11,
             74 => 12,
+            93, 94 => 0,
             77 => 2,
             44 => 114,
             45, 59, 68 => 20,
@@ -769,6 +775,13 @@ pub fn main() void {
         const unrelated_landing_input = run();
         check(@src(), unrelated_landing_input.fault == 20 and unrelated_landing_input.failure[7] == 9);
     }
+    mode = 93;
+    const lair_landing_guard_recovery = run();
+    check(@src(), lair_landing_guard_recovery.finish != 0 and lair_landing_guard_recovery.fault == 0);
+    check(@src(), lair_landing_guard_recovery.mode == 3 and win.load(u16, actor + 0x2f4) == 0);
+    mode = 94;
+    const unrelated_landing_recovery = run();
+    check(@src(), unrelated_landing_recovery.fault == 20 and unrelated_landing_recovery.failure[7] == 9);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
