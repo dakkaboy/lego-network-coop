@@ -19,6 +19,24 @@ fn hiddenEnemyMotionAction(action: u32) bool {
 fn vindiHiddenMotionAction(action: u32) bool {
     return action == 0xffff or action == 29 or action == 92;
 }
+fn landingGuardMovement(host: *const p.SyncModelInput, guest: *const p.SyncModelInput) bool {
+    const a = host.context.action;
+    const b = guest.context.action;
+    const walk = (a == 0xffff and b == 11) or (a == 11 and b == 0xffff);
+    if (host.input_mode == 4) {
+        // In mode 4 the native steering vector follows small differences in actor position.
+        const tolerance = 1.0 / 1024.0;
+        return walk and !capture.zero(guest) and @abs(host.input_x - guest.input_x) <= tolerance and
+            @abs(host.input_z - guest.input_z) <= tolerance;
+    }
+    if (@as(u32, @bitCast(host.input_x)) != @as(u32, @bitCast(guest.input_x)) or
+        @as(u32, @bitCast(host.input_z)) != @as(u32, @bitCast(guest.input_z))) return false;
+    return switch (host.input_mode) {
+        1 => walk or (a == 0 and b == 1) or (a == 1 and b == 0),
+        3 => (a == 0xffff and b == 0) or (a == 0 and b == 0xffff),
+        else => false,
+    };
+}
 fn blueShadowDroidMotion(level: i32, host: *const p.SyncModelInput, local: *const p.SyncModelInput) bool {
     if (level == 70) {
         if (host.character != local.character) return false;
@@ -199,10 +217,7 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
             const lair_landing_guard_motion = frame.level == 37 and resolved == actor and
                 e.character == 338 and raw.character == 338 and e.spawn_source.producer == 0x4e94c587 and
                 e.input_mode == raw.input_mode and !capture.zero(e) and
-                @as(u32, @bitCast(e.input_x)) == @as(u32, @bitCast(raw.input_x)) and
-                @as(u32, @bitCast(e.input_z)) == @as(u32, @bitCast(raw.input_z)) and
-                ((e.input_mode == 1 and e.context.action == 0 and raw.context.action == 1) or
-                    (e.input_mode == 3 and e.context.action == 0xffff and raw.context.action == 0));
+                landingGuardMovement(e, &raw);
             // The same Resolute ambient producer serves different native roster choices.
             const hub_ambient_landing = frame.level == 3 and resolved == actor and e.character == raw.character and
                 e.spawn_source.producer == 0xa26339a4 and e.input_mode == 3 and raw.input_mode == 3 and
