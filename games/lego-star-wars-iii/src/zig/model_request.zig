@@ -23,12 +23,20 @@ fn blueShadowDroidMotion(level: i32, host: *const p.SyncModelInput, local: *cons
     if (level == 70) {
         // The swamp producer has already replayed the native stationary branch.
         return host.character == 321 and local.character == 321 and
-            (host.context.action == 0xffff or host.context.action == 10) and local.context.action == 22;
+            (((host.context.action == 0xffff or host.context.action == 10) and local.context.action == 22) or
+                (host.input_mode == 1 and local.input_mode == 1 and
+                    ((host.context.action == 0xffff and local.context.action == 92) or
+                        (host.context.action == 92 and local.context.action == 0xffff))) or
+                (host.input_mode == 3 and local.input_mode == 3 and host.context.action == 0 and local.context.action == 0xffff));
     }
     if (level != 71 and level != 73 and level != 74) return false;
+    if (level == 73 and host.character == 337 and local.character == 337) return host.context.action == 0xffff and local.context.action == 10;
     if (host.character != local.character or (host.character != 321 and !((level == 71 or level == 73) and host.character == 333))) return false;
     const a = host.context.action;
     const b = local.context.action;
+    // These two action checks run before the native model producer submits its request.
+    if ((level == 71 or level == 73) and host.input_mode == 1 and local.input_mode == 1 and
+        (a == 0xffff or b == 0xffff) and a != 0x29 and a != 0x16 and b != 0x29 and b != 0x16) return true;
     if (level == 73 and host.character == 321 and ((a == 0xffff and b == 10) or (a == 10 and b == 0xffff))) return true;
     if (level == 73 and host.character == 321 and a == 1 and b == 114) return true;
     if (level == 73 and host.character == 333 and ((a == 102 and b == 0xffff) or (a == 0xffff and b == 102))) return true;
@@ -156,7 +164,10 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                         ((vindiHiddenMotionAction(e.context.action) and vindiHiddenMotionAction(raw.context.action)) or
                             (e.context.action == 29 and (raw.context.action == 1 or raw.context.action == 10)) or
                             (e.context.action == 10 and raw.context.action == 29) or
-                            (e.context.action == 0xffff and raw.context.action == 11)))))
+                            (e.input_mode == 1 and raw.input_mode == 1 and
+                                ((e.context.action == 11 and raw.context.action == 29) or
+                                    (e.context.action == 0xffff and raw.context.action == 1))) or
+                            (e.context.action == 0xffff and (raw.context.action == 11 or raw.context.action == 20))))))
             {
                 local.context.action = e.context.action;
             }

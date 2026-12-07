@@ -22,6 +22,9 @@ fn isBombRoomPadmeShot(actor: usize, weapon: i32, flags: u32, source: u8, depth:
 }
 pub fn canReplayAfterTick(level: i32, shot: *const p.SyncShot) bool {
     if (shot_source.isGeonosisBarrage(level, shot.owner, shot.weapon, shot.flags, shot.source)) return true;
+    if (level == 73 and shot.owner == -1 and shot.weapon == 7 and shot.flags == 0x20010892 and
+        shot.source == p.SYNC_SHOT_PROJECTILE_CHILD and shot.depth == 1 and shot.has_projectile_seed != 0 and
+        shot.origin[2] >= 33 and shot.origin[2] <= 42) return true;
     if (level == 74 and isBombRoomPadmeShot(tracking.actorAt(shot.owner, shot.owner_generation), shot.weapon, shot.flags, shot.source, shot.depth, shot.origin)) return true;
     return isDefenseTurretWeapon(level, shot.weapon, shot.flags, shot.source) and
         isDefenseTurret(tracking.actorAt(shot.owner, shot.owner_generation));
@@ -101,6 +104,22 @@ pub fn replay(op: *const t.Operation, manager: usize, shot: *const p.SyncShot, t
         return 0;
     }
     return constructor_lexical_seh(@intFromPtr(&call), replayInvoke, replayAbort);
+}
+
+pub fn replayDeferred(op: *const t.Operation, root: usize, shot: *const p.SyncShot) void {
+    if (!control.live(op)) return;
+    var manager = root;
+    if (shot.source != p.SYNC_SHOT_WEAPON) {
+        // The primary wrapper selects the pool at +0x38 before calling the secondary constructor.
+        manager = s.read(usize, root + 0x38);
+        const context = if (s.valid(manager, 0x24)) s.read(usize, manager + 0xc) else 0;
+        const world = if (s.valid(context, 0x10)) s.read(usize, context + 0xc) else 0;
+        if (!s.valid(world, 0x22ec)) {
+            if (control.live(op)) s.failed = true;
+            return;
+        }
+    }
+    _ = replay(op, manager, shot, 0, 0);
 }
 const Call = struct {
     op: t.Operation,

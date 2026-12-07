@@ -29,6 +29,7 @@ fn length(kind: u32) usize {
         p.SYNC_ACTOR_MELEE_CONTACT => @sizeOf(p.SyncMeleeContact),
         p.SYNC_ACTOR_SABER_TARGET => @sizeOf(p.SyncSaberQueue),
         p.SYNC_ACTOR_PROJECTILE_BRANCH => @sizeOf([2]u32),
+        p.SYNC_ACTOR_LAB_SABER_DAMAGE => @sizeOf(u32),
         p.SYNC_ACTOR_FORCE_ELIGIBILITY => @sizeOf([4]u32),
         else => @sizeOf(p.SyncFireTaskState),
     };
@@ -38,6 +39,7 @@ fn contextFailure(gate: *const p.SyncFireTaskGate, state: [*]const u8) u32 {
     switch (gate.kind) {
         p.SYNC_ACTOR_FORCE_ELIGIBILITY => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 20,
         p.SYNC_ACTOR_PROJECTILE_BRANCH => if (!std.mem.eql(u8, data.storage[0..8], state[0..8])) return 29,
+        p.SYNC_ACTOR_LAB_SABER_DAMAGE => if (!std.mem.eql(u8, data.storage[0..4], state[0..4])) return 29,
         p.SYNC_ACTOR_SABER_TARGET => {
             const local = s.read(p.SyncSaberQueue, @intFromPtr(state));
             if (data.saber_target.clock != local.clock or
@@ -193,7 +195,9 @@ pub fn labForceRequestOwner(clock: u32) ?p.SyncActor {
 pub fn labForceRequestFollowedByCompanion(clock: u32) bool {
     const frame = s.journal.frame.?;
     const next = &frame.fire_task_gates[s.fire_task_cursor];
-    return labCompanionAdmission(next.character, next.kind, next.flags, next.action) and next.payload.state.repeat == clock;
+    if (labCompanionAdmission(next.character, next.kind, next.flags, next.action)) return next.payload.state.repeat == clock;
+    return next.character == 138 and next.kind == p.SYNC_ACTOR_CHARACTER_MOTION and
+        next.flags == 0 and next.action == 0 and next.payload.character_motion.clock == clock;
 }
 fn afterLabForce(clock: u32) ?usize {
     const caster = labForceRequestOwner(clock) orelse return null;
@@ -263,12 +267,17 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
         head.kind == p.SYNC_ACTOR_FORCE_VISIBILITY and (kind == p.SYNC_ACTOR_CHARACTER_MOTION or
         (kind == p.SYNC_ACTOR_SPELLIT_ADMISSION and (flags == 4 or flags == 5) and action == 0));
     const blue_shadow_clone = (frame.level == 70 and motion_character == 156 and forceScan(head.kind)) or lab_party or corridor_party;
-    const blue_shadow_droid = frame.level == 70 and blueShadowDroidMotion(motion_character) and blueShadowDroidDecision(head);
+    const corridor_turret = frame.level == 71 and kind == p.SYNC_ACTOR_CHARACTER_MOTION and motion_character == 437 and
+        droidAim(head.kind, head.character) and head.character == 321;
+    const blue_shadow_droid = corridor_turret or
+        (frame.level == 70 and blueShadowDroidMotion(motion_character) and blueShadowDroidDecision(head));
     const blue_shadow_motion = blue_shadow_clone or blue_shadow_droid;
-    const swamp_aim = frame.level == 70 and state != null and declinedSwampTargetProbe(head);
+    const swamp_aim = frame.level == 70 and state != null and (droidAim(head.kind, head.character) or declinedSwampTargetProbe(head));
     const corridor_aim = frame.level == 71 and state != null;
+    const swamp_probe = swamp_aim and kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and
+        flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET and action == 0 and local == 0;
     const droid_aim = (frame.level == 29 or frame.level == 70 or corridor_aim) and (droidAim(head.kind, head.character) or swamp_aim) and s.valid(actor, 0x1440) and
-        droidAim(kind, s.read(i16, actor + 0xdc0));
+        (droidAim(kind, s.read(i16, actor + 0xdc0)) or (swamp_probe and combatDroid(s.read(i16, actor + 0xdc0))));
     if (!competitor and !companion and !blue_shadow_motion and !droid_aim) return null;
     if ((lab_party and after_force == null) or corridor_party) {
         const force = &head.payload.force;
@@ -282,6 +291,7 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
     if (blue_shadow_droid and droidDecisionClock(head) != motion_clock) return null;
     const aim_clock = if ((swamp_aim or corridor_aim) and droid_aim) switch (kind) {
         p.SYNC_ACTOR_AIM_BASE => s.read(p.SyncAimBaseState, @intFromPtr(state.?)).clock,
+        p.SYNC_ACTOR_PRIMARY_PERCEPTION => s.read(p.SyncPrimaryPerceptionState, @intFromPtr(state.?)).clock,
         else => s.read(p.SyncAimTaskState, @intFromPtr(state.?)).clock,
     } else 0;
     if ((swamp_aim or corridor_aim) and droid_aim and droidDecisionClock(head) != aim_clock) return null;
@@ -324,13 +334,15 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
         }
         if (blue_shadow_droid) {
             if (blueShadowDroidDecision(entry)) {
+                if (corridor_turret and (!droidAim(entry.kind, entry.character) or entry.character != 321)) return null;
                 if (droidDecisionClock(entry) != motion_clock) return null;
                 const identity = s.reference(entry);
                 const owner = s.entities_resolve_reference(&identity);
                 if (droid_motion_block or owner == 0 or owner == actor or !s.live(op)) return null;
                 continue;
             }
-            if (entry.kind != kind or !blueShadowDroidMotion(entry.character) or entry.payload.character_motion.clock != motion_clock) return null;
+            if (entry.kind != kind or entry.payload.character_motion.clock != motion_clock or
+                (if (corridor_turret) entry.character != 437 else !blueShadowDroidMotion(entry.character))) return null;
             droid_motion_block = true;
         }
         if (s.early_actor_gates.isSet(i)) {
@@ -368,13 +380,15 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
 fn skipSpellItNoOp(op: *const s.Lease, actor: usize, kind: u32, state: [*]const u8) void {
     const frame = s.journal.frame.?;
     const cursor = s.fire_task_cursor;
-    if ((frame.level != 24 and frame.level != 74) or cursor == 0 or cursor + 4 >= frame.fire_task_gate_count or !s.valid(actor, 0x1440)) return;
+    if ((frame.level != 24 and frame.level != 74) or cursor == 0 or cursor + 2 >= frame.fire_task_gate_count or !s.valid(actor, 0x1440)) return;
     if (frame.level == 24 and s.read(usize, 0xfb3088) != 0) return;
-    const empty_query = frame.level == 74 and cursor + 6 < frame.fire_task_gate_count and
+    const manager_declined = frame.level == 74 and frame.fire_task_gates[cursor + 2].kind == kind;
+    const empty_query = frame.level == 74 and !manager_declined and cursor + 6 < frame.fire_task_gate_count and
         frame.fire_task_gates[cursor + 5].kind == p.SYNC_ACTOR_SPELLIT_QUERY;
-    const stages: []const u16 = if (empty_query) &.{ 4, 5, 2, 0, 1 } else &.{ 4, 5, 2, 3 };
-    const outcomes: []const c_int = if (empty_query) &.{ 0, 1, 1, 0, 1 } else &.{ 0, 1, 0, 0 };
+    const stages: []const u16 = if (manager_declined) &.{ 4, 5 } else if (empty_query) &.{ 4, 5, 2, 0, 1 } else &.{ 4, 5, 2, 3 };
+    const outcomes: []const c_int = if (manager_declined) &.{ 0, 0 } else if (empty_query) &.{ 0, 1, 1, 0, 1 } else &.{ 0, 1, 0, 0 };
     const next_index = cursor + stages.len + @intFromBool(empty_query);
+    if (next_index >= frame.fire_task_gate_count) return;
     const previous = &frame.fire_task_gates[cursor - 1];
     const next = &frame.fire_task_gates[next_index];
     if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.kind != kind or next.slot == previous.slot or next.flags != 0 or next.action != 0 or
@@ -382,7 +396,12 @@ fn skipSpellItNoOp(op: *const s.Lease, actor: usize, kind: u32, state: [*]const 
     const clock = previous.payload.character_motion.clock;
     switch (kind) {
         p.SYNC_ACTOR_CHARACTER_MOTION => {
-            const matches_party = if (frame.level == 74) previous.character == 188 and next.character == 199 else previous.character == 176 and next.character == 138;
+            const matches_party = if (frame.level == 74)
+                previous.character == 188 and (next.character == 199 or
+                    (next.character == 184 and !manager_declined and
+                        (!empty_query or followedByManagerChecks(frame, next_index, next, clock, 0))))
+            else
+                previous.character == 176 and next.character == 138;
             if (!matches_party or next.payload.character_motion.clock != clock or
                 s.read(p.SyncCharacterMotionState, @intFromPtr(state)).clock != clock) return;
         },
@@ -457,6 +476,16 @@ pub fn skipTrailingPadmeSupport(op: *const s.Lease) void {
     }
 }
 
+fn followedByManagerChecks(frame: *const p.SyncFrame, motion_index: usize, next: *const p.SyncFireTaskGate, clock: u32, admitted: c_int) bool {
+    if (motion_index + 2 >= frame.fire_task_gate_count) return false;
+    for ([_]u16{ 4, 5 }, motion_index + 1..) |stage, index| {
+        const entry = &frame.fire_task_gates[index];
+        if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.slot != next.slot or entry.generation != next.generation or
+            entry.flags != stage or entry.action != 0 or entry.value != admitted or entry.payload.state.repeat != clock) return false;
+    }
+    return true;
+}
+
 fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [*]const u8) void {
     const frame = s.journal.frame.?;
     const cursor = s.fire_task_cursor;
@@ -467,7 +496,11 @@ fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [
     const clock = s.read(u32, @intFromPtr(state));
     if (previous.slot != support.slot or previous.generation != support.generation or
         previous.value != 0 or next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.payload.character_motion.clock != clock) return;
-    if (frame.level == 71) {
+    if (frame.level == 71 and support.kind == p.SYNC_FIRE_ATTACK_SUPPORT) {
+        if (support.character != 156 or support.value != 3 or previous.kind != p.SYNC_ACTOR_SPELLIT_QUERY or
+            previous.payload.spellit.clock != clock or next.character != 181 or next.slot == support.slot or
+            !followedByManagerChecks(frame, cursor + 1, next, clock, 1)) return;
+    } else if (frame.level == 71) {
         if (support.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or support.flags != 3 or support.action != 0 or support.value != 0 or
             previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.payload.character_motion.clock != clock or
             (support.character != 321 and support.character != 333) or previous.character != support.character or
@@ -475,10 +508,17 @@ fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [
     } else if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.value != 3) {
         return;
     } else if (frame.level == 73) {
-        if (support.character != 201 or previous.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or previous.flags != 5 or
-            previous.payload.state.repeat != clock or (next.character != 321 and next.character != 333)) return;
+        const vindi = support.character == 201 and previous.kind == p.SYNC_ACTOR_SPELLIT_ADMISSION and previous.flags == 5 and
+            previous.payload.state.repeat == clock;
+        const droid = support.character == 321 and previous.kind == p.SYNC_ACTOR_CHARACTER_MOTION and
+            previous.character == 321 and previous.payload.character_motion.clock == clock and next.slot != support.slot;
+        if ((!vindi and !droid) or (next.character != 321 and next.character != 333)) return;
     } else {
-        if (!padmeSupportNoOp(previous, support, clock) or next.character != 199) return;
+        if (!padmeSupportNoOp(previous, support, clock)) return;
+        if (next.character != 199) {
+            if ((next.character != 184 and next.character != 181) or
+                !followedByManagerChecks(frame, cursor + 1, next, clock, @intFromBool(next.character == 181))) return;
+        }
     }
     const identity = s.reference(next);
     if (s.entities_resolve_reference(&identity) == actor and s.live(op)) s.fire_task_cursor += 1;

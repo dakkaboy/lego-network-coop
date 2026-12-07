@@ -40,6 +40,7 @@ export var reaction_fixture_clip: u32 = 0;
 export var reaction_fixture_draw: u32 = 0;
 extern fn invoke_choice() void;
 extern fn invoke_draw() void;
+extern fn invoke_item_contact(native_allowed: c_int) c_int;
 comptime {
     asm (
         \\.text
@@ -67,6 +68,17 @@ comptime {
         \\movl %eax,_reaction_fixture_draw
         \\addl $84,%esp
         \\popl %esi
+        \\ret
+        \\_invoke_item_contact:
+        \\pushl %edi
+        \\movl _reaction_fixture_actor,%edi
+        \\xorl %ecx,%ecx
+        \\cmpl $0,8(%esp)
+        \\setz %cl
+        \\movl $1,%edx
+        \\movl $0x87fffd,%eax
+        \\call *%eax
+        \\popl %edi
         \\ret
     );
 }
@@ -349,20 +361,22 @@ fn protect(address: usize, protection: u32) void {
     check(@src(), win.VirtualProtect(address, 0x10000, protection, &old) != 0);
 }
 fn installedHooks() void {
-    const sites = [_]usize{ 0x96a1bd, 0x96b2e1, 0x410cf3, 0x87ffb7, 0x89e430, 0x96b95e, 0x96ad96, 0x87acd0 };
-    const sizes = [_]usize{ 7, 8, 5, 5, 7, 7, 10, 5 };
-    const prefixes = [_][]const u8{ "\x8b\x7c\x24\x50\x83\xff\xff", "\x89\x44\x24\x44\xdb\x44\x24\x44", "\xe8\xc8\x97\x55\x00", "\xe8\xf4\x2d\xf1\xff", "\x56\x8b\x74\x24\x08\x85\xf6", "\x0f\xbe\xbe\xde\x0d\x00\x00", "\xf7\x86\x80\x0c\x00\x00\x00\x10\x00\x00", "\xe8\xeb\xf7\x0e\x00" };
-    for ([_]usize{ 0x410000, 0x870000, 0x890000, 0x960000 }) |a| protect(a, 0x40);
+    const sites = [_]usize{ 0x96a1bd, 0x96b2e1, 0x410cf3, 0x87ffb7, 0x89e430, 0x96b95e, 0x96ad96, 0x87acd0, 0x87fffd };
+    const sizes = [_]usize{ 7, 8, 5, 5, 7, 7, 10, 5, 8 };
+    const prefixes = [_][]const u8{ "\x8b\x7c\x24\x50\x83\xff\xff", "\x89\x44\x24\x44\xdb\x44\x24\x44", "\xe8\xc8\x97\x55\x00", "\xe8\xf4\x2d\xf1\xff", "\x56\x8b\x74\x24\x08\x85\xf6", "\x0f\xbe\xbe\xde\x0d\x00\x00", "\xf7\x86\x80\x0c\x00\x00\x00\x10\x00\x00", "\xe8\xeb\xf7\x0e\x00", "\x85\xd1\x0f\x85\x77\x01\x00\x00" };
+    for ([_]usize{ 0x410000, 0x870000, 0x880000, 0x890000, 0x960000 }) |a| protect(a, 0x40);
     for (sites, sizes, prefixes) |site, size, prefix| @memcpy(bytes(site, size), prefix[0..size]);
     win.store(u8, 0x96a1c4, 0xc3);
     win.store(u8, 0x96b2e9, 0xc3);
+    @memcpy(bytes(0x880005, 6), "\xb8\x01\x00\x00\x00\xc3");
+    @memcpy(bytes(0x88017c, 3), "\x31\xc0\xc3");
     for (sites, prefixes) |site, prefix| {
         win.store(u8, site, 0xcc);
         check(@src(), r.reaction_install() == 0);
         win.store(u8, site, prefix[0]);
         for (sites, sizes, prefixes) |a, size, expected| check(@src(), std.mem.eql(u8, bytes(a, size), expected[0..size]));
     }
-    for ([_]usize{ 0x410000, 0x870000, 0x890000, 0x960000 }) |a| protect(a, 0x20);
+    for ([_]usize{ 0x410000, 0x870000, 0x880000, 0x890000, 0x960000 }) |a| protect(a, 0x20);
     check(@src(), r.reaction_install() != 0 and r.reaction_install() != 0 and r.reaction_ready() != 0);
     for (sites) |a| {
         var info: win.MemoryInfo = undefined;
@@ -453,19 +467,22 @@ fn unchangedNativeChoice() void {
     }
 }
 fn idleWalkReactionClip() void {
-    for (0..5) |variant| {
+    for (0..7) |variant| {
         mode = 60 + @as(u32, @intCast(variant));
         setup();
         clearDebug();
         const projectile = variant >= 3;
+        const blue_shadow = variant >= 5;
         source = if (projectile) 3063 else 0;
-        frame.level = if (projectile) 6 else if (variant == 2) 63 else 64;
+        frame.level = if (blue_shadow) 73 else if (projectile) 6 else if (variant == 2) 63 else 64;
         damage_caller = if (projectile) 0x81f27f else if (variant == 1) 0 else 0x871848;
+        if (blue_shadow) win.store(u16, actor + 0xdc0, 184);
         win.store(i16, actor + 0x2f4, -1);
         var token = tokenFor();
         var lease: s.Lease = undefined;
         begin(&token, &lease, 1);
-        reaction_fixture_clip = 522;
+        const host_clip: u32 = if (blue_shadow) 73 else 522;
+        reaction_fixture_clip = host_clip;
         invoke_choice();
         check(@src(), frame.reaction_count == 1 and r.reaction_finish() != 0);
         check(@src(), r.reaction_abort_frame(&lease) != 0);
@@ -474,13 +491,14 @@ fn idleWalkReactionClip() void {
         token.sequence = frame.sequence;
         token.release += 1;
         begin(&token, &lease, 0);
-        win.store(i16, actor + 0x2f4, 1);
-        const selected: u32 = if (variant == 3) 522 else 73;
+        const guest_action: i16 = if (blue_shadow) 11 else 1;
+        win.store(i16, actor + 0x2f4, guest_action);
+        const selected: u32 = if (variant == 3 or variant == 6) 522 else 73;
         reaction_fixture_clip = selected;
         invoke_choice();
-        check(@src(), win.load(i16, actor + 0x2f4) == 1);
-        if (variant == 0 or variant == 3) {
-            check(@src(), reaction_fixture_clip == 522 and fault == 0 and r.reaction_finish() != 0);
+        check(@src(), win.load(i16, actor + 0x2f4) == guest_action);
+        if (variant == 0 or variant == 3 or variant == 5) {
+            check(@src(), reaction_fixture_clip == host_clip and fault == 0 and r.reaction_finish() != 0);
         } else {
             check(@src(), reaction_fixture_clip == selected and fault == 17 and r.reaction_finish() == 0);
         }
@@ -488,7 +506,7 @@ fn idleWalkReactionClip() void {
     }
 }
 fn vindiLandingReactionClip() void {
-    for ([_]u16{ 201, 333 }) |character| {
+    for ([_]u16{ 201, 201, 333 }, [_]u32{ 973, 975, 973 }, [_]u32{ 975, 973, 975 }) |character, host_clip, guest_clip| {
         mode = 67;
         setup();
         clearDebug();
@@ -499,7 +517,7 @@ fn vindiLandingReactionClip() void {
         var token = tokenFor();
         var lease: s.Lease = undefined;
         begin(&token, &lease, 1);
-        reaction_fixture_clip = 973;
+        reaction_fixture_clip = host_clip;
         invoke_choice();
         check(@src(), frame.reaction_count == 1 and r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0);
 
@@ -509,13 +527,13 @@ fn vindiLandingReactionClip() void {
         token.release += 1;
         begin(&token, &lease, 0);
         win.store(i16, actor + 0x2f4, -1);
-        reaction_fixture_clip = 975;
+        reaction_fixture_clip = guest_clip;
         invoke_choice();
         check(@src(), win.load(i16, actor + 0x2f4) == -1);
         if (character == 201) {
-            check(@src(), reaction_fixture_clip == 973 and fault == 0 and r.reaction_finish() != 0);
+            check(@src(), reaction_fixture_clip == host_clip and fault == 0 and r.reaction_finish() != 0);
         } else {
-            check(@src(), reaction_fixture_clip == 975 and fault == 17 and r.reaction_finish() == 0);
+            check(@src(), reaction_fixture_clip == guest_clip and fault == 17 and r.reaction_finish() == 0);
         }
         check(@src(), r.reaction_abort_frame(&lease) != 0);
     }
@@ -648,7 +666,34 @@ pub fn main() void {
     vindiLandingReactionClip();
     arenaBeforeHit();
     blueShadowLiftContact();
+    blueShadowRexContact();
     actionTraceChecks();
+}
+
+fn blueShadowRexContact() void {
+    for ([_]c_int{ 0, 1 }) |host_allowed| {
+        mode = 0;
+        setup();
+        frame.level = 71;
+        win.store(u16, actor + 0xdc0, 156);
+        win.store(u16, target + 0xdc0, 321);
+        var token = tokenFor();
+        var lease: s.Lease = undefined;
+        begin(&token, &lease, 1);
+        check(@src(), item.reaction_item_range_hook(actor, target, 1.5) == 1);
+        check(@src(), invoke_item_contact(host_allowed) == host_allowed);
+        check(@src(), r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0);
+
+        client = true;
+        frame.sequence += 1;
+        token.sequence = frame.sequence;
+        token.release += 1;
+        begin(&token, &lease, 0);
+        win.store(f32, target + 0x24, 15);
+        check(@src(), item.reaction_item_range_hook(actor, target, 1.5) == host_allowed);
+        if (host_allowed != 0) check(@src(), invoke_item_contact(0) == 1);
+        check(@src(), fault == 0 and r.reaction_finish() != 0 and r.reaction_abort_frame(&lease) != 0);
+    }
 }
 
 fn blueShadowLiftContact() void {
