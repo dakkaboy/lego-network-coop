@@ -23,7 +23,7 @@ fn landingGuardMovement(host: *const p.SyncModelInput, guest: *const p.SyncModel
     const a = host.context.action;
     const b = guest.context.action;
     const walk = (a == 0xffff and b == 11) or (a == 11 and b == 0xffff);
-    if (host.input_mode == 4) {
+    if (host.input_mode == 4 and host.spawn_source.producer == 0x4e94c587) {
         // In mode 4 the native steering vector follows small differences in actor position.
         const tolerance = 1.0 / 1024.0;
         return walk and !capture.zero(guest) and @abs(host.input_x - guest.input_x) <= tolerance and
@@ -32,8 +32,10 @@ fn landingGuardMovement(host: *const p.SyncModelInput, guest: *const p.SyncModel
     if (@as(u32, @bitCast(host.input_x)) != @as(u32, @bitCast(guest.input_x)) or
         @as(u32, @bitCast(host.input_z)) != @as(u32, @bitCast(guest.input_z))) return false;
     return switch (host.input_mode) {
-        1 => walk or (a == 0 and b == 1) or (a == 1 and b == 0),
-        3 => (a == 0xffff and b == 0) or (a == 0 and b == 0xffff),
+        1 => walk or (a == 0 and b == 1) or (a == 1 and b == 0) or
+            (host.spawn_source.producer == 0x4e94c587 and a == 0xffff and b == 5),
+        3 => walk or (a == 0xffff and b == 0) or (a == 0 and b == 0xffff),
+        4 => walk,
         else => false,
     };
 }
@@ -213,9 +215,12 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                     e.context.action == 114 and raw.context.action == 0xffff) or
                     (frame.level == 37 and e.character == 338 and raw.input_mode == 1 and capture.zero(&raw) and
                         ((e.context.action == 0 and raw.context.action == 1) or
-                            (e.spawn_source.producer == 0xb5709066 and e.context.action == 11 and raw.context.action == 0xffff))));
+                            (e.spawn_source.producer == 0xb5709066 and
+                                ((e.context.action == 11 and raw.context.action == 0xffff) or
+                                    (e.context.action == 1 and raw.context.action == 0))))));
             const lair_landing_guard_motion = frame.level == 37 and resolved == actor and
-                e.character == 338 and raw.character == 338 and e.spawn_source.producer == 0x4e94c587 and
+                e.character == 338 and raw.character == 338 and
+                (e.spawn_source.producer == 0x4e94c587 or e.spawn_source.producer == 0xb5709066) and
                 e.input_mode == raw.input_mode and !capture.zero(e) and
                 landingGuardMovement(e, &raw);
             // The same Resolute ambient producer serves different native roster choices.

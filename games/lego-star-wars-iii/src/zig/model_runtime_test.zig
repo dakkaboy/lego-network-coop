@@ -59,8 +59,8 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.spawn_source = .{ .producer = switch (mode) {
         80, 81 => 0xa26339a4,
         82, 83, 85...89 => 0xf4bd883d,
-        90, 91, 93, 94, 97...103 => 0x4e94c587,
-        95 => 0xb5709066,
+        90, 91, 93, 94, 97...105, 110, 111 => 0x4e94c587,
+        95, 106, 108, 109 => 0xb5709066,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -173,7 +173,7 @@ fn source() void {
 }
 fn consumers(out: *Snapshot) void {
     if (mode == 6) return;
-    if (mode != 2 and mode != 3 and (mode < 75 or mode == 78 or (mode >= 80 and mode != 95 and mode != 96))) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
+    if (mode != 2 and mode != 3 and (mode < 75 or mode == 78 or (mode >= 80 and mode != 95 and mode != 96 and mode != 106 and mode != 107))) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
     saved[7] = win.load(u32, provider + 0xb0);
     if (mode != 7) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     if (mode == 8) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
@@ -232,7 +232,7 @@ fn run() Snapshot {
             31 => 74,
             73, 74 => 104,
             75 => 7,
-            76, 77, 90...103 => 37,
+            76, 77, 90...111 => 37,
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
@@ -244,15 +244,15 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...103 => 338,
+            76, 77, 82...111 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
             24, 27, 33 => 29,
             34, 38, 41, 67, 69 => 10,
-            44, 58, 60, 103 => 1,
+            44, 58, 60, 103, 106, 107 => 1,
             25, 52, 68, 79 => 92,
-            53, 59, 82...86, 95, 96, 100 => 11,
+            53, 59, 82...86, 95, 96, 100, 104, 105, 108, 109 => 11,
             55, 63, 76, 77, 80, 81, 90...92, 99 => 0,
             29, 75 => 114,
             32 => 13,
@@ -288,7 +288,18 @@ fn run() Snapshot {
         saved[17] = 0xbeeaf3c0;
         saved[19] = 0x3e4771c0;
     }
-    if (mode == 103) {
+    if (mode == 110 or mode == 111) {
+        saved[17] = 0x3dd09200;
+        saved[19] = 0xbebe9c40;
+    } else if (mode == 108 or mode == 109) {
+        put(provider + 0xb0, 4);
+        saved[17] = 0xbf76e56e;
+        saved[19] = 0xbe875365;
+    } else if (mode == 104 or mode == 105) {
+        put(provider + 0xb0, 3);
+        saved[17] = 0xbe1eb1fa;
+        saved[19] = 0x3f7ce836;
+    } else if (mode == 103) {
         saved[17] = 0x3dc7fd00;
         saved[19] = 0x3e4fbc00;
     } else if (mode == 101 or mode == 102) {
@@ -305,7 +316,7 @@ fn run() Snapshot {
     } else if (mode == 97 or mode == 98) {
         saved[17] = 0x3ebc3c40;
         saved[19] = 0xbcc94c00;
-    } else if (mode == 95 or mode == 96) {
+    } else if (mode == 95 or mode == 96 or mode == 106 or mode == 107) {
         saved[17] = 0;
         saved[19] = 0;
     } else if (mode >= 93) {
@@ -354,8 +365,9 @@ fn run() Snapshot {
             saved[19] = @bitCast(frame.model_inputs[0].input_z);
             put(0xe63e14, 0x3f800000);
         }
-        if (mode == 93 or mode == 94 or mode == 99) put(provider + 0xb0, 3);
-        if (mode == 91 or mode == 94 or mode == 98) saved[19] += 1;
+        if (mode == 93 or mode == 94 or mode == 99 or mode == 104 or mode == 105) put(provider + 0xb0, 3);
+        if (mode == 108 or mode == 109) put(provider + 0xb0, 4);
+        if (mode == 91 or mode == 94 or mode == 98 or mode == 105 or mode == 109 or mode == 111) saved[19] += 1;
         if (mode == 101 or mode == 102) {
             put(provider + 0xb0, 4);
             saved[17] = 0x3f7af72c;
@@ -380,14 +392,15 @@ fn run() Snapshot {
             18, 27, 54, 63, 76, 90...92 => 1,
             19, 20, 33, 39, 46, 64, 66, 78 => 10,
             65 => 47,
-            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84...86, 95, 96, 99, 100 => 0xffff,
+            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84...86, 95, 96, 99, 100, 104, 105, 108, 109 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
             43, 67, 73, 79, 87...89, 97, 98, 101, 102 => 11,
             74 => 12,
-            93, 94, 103 => 0,
+            93, 94, 103, 106, 107 => 0,
             77 => 2,
+            110, 111 => 5,
             44 => 114,
             45, 59, 68 => 20,
             51, 56, 69 => 92,
@@ -841,6 +854,34 @@ pub fn main() void {
     const lair_pad_guard_motion_on_host = run();
     check(@src(), lair_pad_guard_motion_on_host.finish != 0 and lair_pad_guard_motion_on_host.fault == 0);
     check(@src(), lair_pad_guard_motion_on_host.mode == 1 and win.load(u16, actor + 0x2f4) == 0);
+    mode = 104;
+    const lair_pad_guard_mode3_walk = run();
+    check(@src(), lair_pad_guard_mode3_walk.finish != 0 and lair_pad_guard_mode3_walk.fault == 0);
+    check(@src(), lair_pad_guard_mode3_walk.mode == 3 and win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 105;
+    const unrelated_mode3_walk = run();
+    check(@src(), unrelated_mode3_walk.fault == 20 and unrelated_mode3_walk.failure[7] == 9);
+    mode = 106;
+    const lair_corridor_guard_started_motion = run();
+    check(@src(), lair_corridor_guard_started_motion.finish != 0 and lair_corridor_guard_started_motion.fault == 0);
+    check(@src(), lair_corridor_guard_started_motion.mode == 1 and win.load(u16, actor + 0x2f4) == 0);
+    mode = 107;
+    const unrelated_corridor_motion = run();
+    check(@src(), unrelated_corridor_motion.fault == 20 and unrelated_corridor_motion.failure[7] == 9);
+    mode = 108;
+    const lair_corridor_guard_turn = run();
+    check(@src(), lair_corridor_guard_turn.finish != 0 and lair_corridor_guard_turn.fault == 0);
+    check(@src(), lair_corridor_guard_turn.mode == 4 and win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 109;
+    const unrelated_corridor_turn = run();
+    check(@src(), unrelated_corridor_turn.fault == 20 and unrelated_corridor_turn.failure[7] == 9);
+    mode = 110;
+    const lair_pad_guard_recovery_while_idle = run();
+    check(@src(), lair_pad_guard_recovery_while_idle.finish != 0 and lair_pad_guard_recovery_while_idle.fault == 0);
+    check(@src(), lair_pad_guard_recovery_while_idle.mode == 1 and win.load(u16, actor + 0x2f4) == 5);
+    mode = 111;
+    const unrelated_pad_recovery = run();
+    check(@src(), unrelated_pad_recovery.fault == 20 and unrelated_pad_recovery.failure[7] == 9);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
