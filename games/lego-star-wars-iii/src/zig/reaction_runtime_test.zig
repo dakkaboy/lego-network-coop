@@ -361,9 +361,9 @@ fn protect(address: usize, protection: u32) void {
     check(@src(), win.VirtualProtect(address, 0x10000, protection, &old) != 0);
 }
 fn installedHooks() void {
-    const sites = [_]usize{ 0x96a1bd, 0x96b2e1, 0x410cf3, 0x87ffb7, 0x89e430, 0x96b95e, 0x96ad96, 0x87acd0, 0x87fffd };
-    const sizes = [_]usize{ 7, 8, 5, 5, 7, 7, 10, 5, 8 };
-    const prefixes = [_][]const u8{ "\x8b\x7c\x24\x50\x83\xff\xff", "\x89\x44\x24\x44\xdb\x44\x24\x44", "\xe8\xc8\x97\x55\x00", "\xe8\xf4\x2d\xf1\xff", "\x56\x8b\x74\x24\x08\x85\xf6", "\x0f\xbe\xbe\xde\x0d\x00\x00", "\xf7\x86\x80\x0c\x00\x00\x00\x10\x00\x00", "\xe8\xeb\xf7\x0e\x00", "\x85\xd1\x0f\x85\x77\x01\x00\x00" };
+    const sites = [_]usize{ 0x96a1bd, 0x96b2e1, 0x410cf3, 0x87ffb7, 0x89e430, 0x96b95e, 0x96ad87, 0x87acd0, 0x87fffd };
+    const sizes = [_]usize{ 7, 8, 5, 5, 7, 7, 8, 5, 8 };
+    const prefixes = [_][]const u8{ "\x8b\x7c\x24\x50\x83\xff\xff", "\x89\x44\x24\x44\xdb\x44\x24\x44", "\xe8\xc8\x97\x55\x00", "\xe8\xf4\x2d\xf1\xff", "\x56\x8b\x74\x24\x08\x85\xf6", "\x0f\xbe\xbe\xde\x0d\x00\x00", "\xd9\xee\xd8\x9e\x3c\x0d\x00\x00", "\xe8\xeb\xf7\x0e\x00", "\x85\xd1\x0f\x85\x77\x01\x00\x00" };
     for ([_]usize{ 0x410000, 0x870000, 0x880000, 0x890000, 0x960000 }) |a| protect(a, 0x40);
     for (sites, sizes, prefixes) |site, size, prefix| @memcpy(bytes(site, size), prefix[0..size]);
     win.store(u8, 0x96a1c4, 0xc3);
@@ -467,7 +467,7 @@ fn unchangedNativeChoice() void {
     }
 }
 fn idleWalkReactionClip() void {
-    for (0..7) |variant| {
+    for (0..9) |variant| {
         mode = 60 + @as(u32, @intCast(variant));
         setup();
         clearDebug();
@@ -481,7 +481,7 @@ fn idleWalkReactionClip() void {
         var token = tokenFor();
         var lease: s.Lease = undefined;
         begin(&token, &lease, 1);
-        const host_clip: u32 = if (blue_shadow) 73 else 522;
+        const host_clip: u32 = if (variant >= 7) 72 else if (blue_shadow) 73 else 522;
         reaction_fixture_clip = host_clip;
         invoke_choice();
         check(@src(), frame.reaction_count == 1 and r.reaction_finish() != 0);
@@ -493,11 +493,12 @@ fn idleWalkReactionClip() void {
         begin(&token, &lease, 0);
         const guest_action: i16 = if (blue_shadow) 11 else 1;
         win.store(i16, actor + 0x2f4, guest_action);
-        const selected: u32 = if (variant == 3 or variant == 6) 522 else 73;
+        const selected: u32 = if (variant == 3 or variant == 6 or variant >= 7) 522 else 73;
+        if (variant == 8) clip_available = false;
         reaction_fixture_clip = selected;
         invoke_choice();
         check(@src(), win.load(i16, actor + 0x2f4) == guest_action);
-        if (variant == 0 or variant == 3 or variant == 5) {
+        if (variant == 0 or variant == 3 or variant == 5 or variant == 7) {
             check(@src(), reaction_fixture_clip == host_clip and fault == 0 and r.reaction_finish() != 0);
         } else {
             check(@src(), reaction_fixture_clip == selected and fault == 17 and r.reaction_finish() == 0);

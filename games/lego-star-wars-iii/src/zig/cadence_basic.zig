@@ -118,11 +118,30 @@ pub export fn cadence_apply_attack_support(actor: usize, support: *c_int) c_int 
                 }
             }
         }
+        if (frame.level == 71 and cursor >= 4) {
+            const last = &frame.fire_task_gates[cursor - 1];
+            if (last.character == 156) declined: {
+                const clock = s.read(u32, 0xfb4b6c);
+                if (cursor < frame.fire_task_gate_count) {
+                    const next = &frame.fire_task_gates[cursor];
+                    if (next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.character != 181 or next.slot == last.slot or
+                        next.payload.character_motion.clock != clock or !gate.followedByManagerChecks(frame, cursor, next, clock, 1)) break :declined;
+                }
+                for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }, cursor - 4..cursor) |stage, result, index| {
+                    const entry = &frame.fire_task_gates[index];
+                    if (entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or entry.flags != stage or entry.action != 0 or entry.value != result or
+                        entry.slot != last.slot or entry.generation != last.generation or entry.payload.state.repeat != clock) break :declined;
+                }
+                const identity = s.reference(last);
+                if (s.entities_resolve_reference(&identity) == actor and s.live(&lease)) return 1;
+            }
+        }
         if (frame.level == 73 and cursor != 0 and cursor < frame.fire_task_gate_count) {
             const previous = &frame.fire_task_gates[cursor - 1];
             const next = &frame.fire_task_gates[cursor];
             const clock = s.read(u32, 0xfb4b6c);
-            if (previous.kind == p.SYNC_ACTOR_CHARACTER_MOTION and previous.character == 321 and
+            if (previous.kind == p.SYNC_ACTOR_CHARACTER_MOTION and (previous.character == 321 or
+                (previous.character == 333 and next.character == 321 and s.valid(actor, 0x1440) and s.read(f32, actor + 0x2c) > 32)) and
                 next.kind == p.SYNC_ACTOR_CHARACTER_MOTION and next.slot != previous.slot and
                 previous.payload.character_motion.clock == clock and next.payload.character_motion.clock == clock)
             {
@@ -139,7 +158,12 @@ pub export fn cadence_apply_attack_support(actor: usize, support: *c_int) c_int 
             const bomb_room = next_is_jar and previous.kind == p.SYNC_ACTOR_CHARACTER_MOTION and
                 previous.payload.character_motion.clock == clock and s.valid(actor, 0x1440) and
                 s.read(f32, actor + 0x24) < -17 and s.read(f32, actor + 0x2c) > 24;
-            if (previous.character == 188 and ((declined and (next_is_jar or cursor == frame.fire_task_gate_count)) or bomb_room)) {
+            const next_is_anakin = cursor < frame.fire_task_gate_count and matched: {
+                const next = &frame.fire_task_gates[cursor];
+                break :matched next.kind == p.SYNC_ACTOR_CHARACTER_MOTION and next.character == 184 and next.slot != previous.slot and
+                    next.payload.character_motion.clock == clock and gate.followedByManagerChecks(frame, cursor, next, clock, 0);
+            };
+            if (previous.character == 188 and ((declined and (next_is_jar or next_is_anakin or cursor == frame.fire_task_gate_count)) or bomb_room)) {
                 const identity = s.reference(previous);
                 if (s.entities_resolve_reference(&identity) == actor and s.live(&lease)) return 1;
             }

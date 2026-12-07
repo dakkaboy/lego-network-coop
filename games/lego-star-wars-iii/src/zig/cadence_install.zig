@@ -78,7 +78,7 @@ pub export var rider_fire_hidden_resume: usize = 0x4397ef;
 extern fn rider_fire_visibility_thunk() void;
 extern fn arena_run_random_thunk() void;
 extern fn zillo_support_throw_thunk() void;
-pub fn patches() [66]hooks.Patch {
+pub fn patches() [67]hooks.Patch {
     return [_]hooks.Patch{
         .{ .address = 0x99a39b, .expected = "\x33\x8a\x68\x02\x00\x00", .target = @intFromPtr(&@import("barc_suspension.zig").barc_suspension_thunk) },
         .{ .address = 0x9977c9, .expected = "\xe8\xc2\x4a\xff\xff", .target = @intFromPtr(&@import("barc_alignment.zig").barc_alignment_thunk), .opcode = 0xe8 },
@@ -111,6 +111,7 @@ pub fn patches() [66]hooks.Patch {
         .{ .address = 0x84bcfd, .expected = "\x85\xc0\x74\x30\x8b\x03", .target = @intFromPtr(&@import("force_request.zig").force_request_available_thunk) },
         .{ .address = 0x84bd0d, .expected = "\x85\xc0\x75\x10\x8b\x03", .target = @intFromPtr(&@import("force_request.zig").force_request_first_target_thunk) },
         .{ .address = 0x84adc6, .expected = "\xf6\xc4\x01\x0f\x85\xc9\x04\x00\x00", .target = @intFromPtr(&@import("force_request.zig").force_release_expired_thunk) },
+        .{ .address = 0x7bf8d4, .expected = "\xf6\xc4\x05\x7b\xcf", .target = @intFromPtr(&@import("force_request.zig").force_throw_admission_thunk) },
         .{ .address = 0x804aa5, .expected = "\x85\xc0\x0f\x85\x2d\x02\x00\x00", .target = @intFromPtr(&@import("tube_contact.zig").tube_hold_thunk) },
         .{ .address = 0x804b6a, .expected = "\x85\xc0\x75\x1c\x83\xbe\xd4\x02\x00\x00\x05\x75\x08\x39\x86\xdc\x02\x00\x00\x75\x0b", .target = @intFromPtr(&@import("tube_contact.zig").tube_entry_thunk) },
         .{ .address = 0x804b25, .expected = "\x84\xc0\x0f\x84\xac\x01\x00\x00", .target = @intFromPtr(&@import("tube_contact.zig").tube_search_thunk) },

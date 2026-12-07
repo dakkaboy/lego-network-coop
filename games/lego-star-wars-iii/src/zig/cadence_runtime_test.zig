@@ -417,19 +417,20 @@ fn jump(address: usize, target: usize) void {
     check(@src(), win.FlushInstructionCache(win.GetCurrentProcess(), address, 5) != 0);
 }
 var contact_shot: u32 = 0;
+var contact_weapon: i32 = 7;
 const ProjectileIdentity = @import("projectile_types.zig").Identity;
 export fn projectiles_observe_live(object: usize, out: *ProjectileIdentity) c_int {
     if (object == body and contact_shot != 0) {
         out.* = std.mem.zeroes(ProjectileIdentity);
         out.id = contact_shot;
-        out.weapon = 7;
+        out.weapon = contact_weapon;
         return 1;
     }
     return 0;
 }
 fn installedHooks() void {
     const patches = @import("cadence_install.zig").patches();
-    check(@src(), patches.len == 66);
+    check(@src(), patches.len == 67);
     for (patches) |patch| {
         check(@src(), (patch.address & 0xffff) + patch.expected.len <= 0x10000);
         protect(patch.address & ~@as(usize, 0xffff), 0x10000, 0x40);
@@ -1291,6 +1292,12 @@ fn hiddenEnemyForceEligibility() void {
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
+var canister_registrations: usize = 0;
+fn registerCanisterFixture(physics_space: usize, rigid_body: usize) void {
+    canister_registrations += 1;
+    put(rigid_body + 0x2c, physics_space);
+}
+
 fn blueShadowContactDecisions() void {
     const apply = @import("cadence_gate.zig").apply;
     const firstTarget = @import("force_request.zig").force_request_first_target;
@@ -1314,6 +1321,28 @@ fn blueShadowContactDecisions() void {
     put(task + 4, entity);
     put(wrapper, 0xc450fc);
     put(wrapper + 4, entity);
+    const usable = @import("force_primary_target.zig").usable;
+    win.store(u16, entity + 0x5a, 0x200);
+    put(entity + 0x3c, model);
+    put(model + 0x1a0, model);
+    put(model + 0x2c, 0);
+    check(@src(), !usable(task));
+    put(model + 0x2c, model);
+    check(@src(), usable(task));
+    const primary = @import("force_primary_target.zig");
+    const physics_world = entity + 0x400;
+    put(0xfa4010, physics_world);
+    put(physics_world, 0xc69dcc);
+    put(model, 0xc69eac);
+    put(model + 0x28, model);
+    put(model + 0x2c, 0);
+    check(@src(), primary.attachWorldCanister(task, registerCanisterFixture));
+    check(@src(), primary.attachWorldCanister(task, registerCanisterFixture) and canister_registrations == 1);
+    check(@src(), primary.describe(task, 1949).kind == .world_canister);
+    put(model + 0x2c, other);
+    check(@src(), !primary.attachWorldCanister(task, registerCanisterFixture) and canister_registrations == 1);
+    put(model + 0x2c, physics_world);
+
     const token: Token = .{
         .owner = actor,
         .owner_nonce = 1,
@@ -1430,12 +1459,14 @@ fn blueShadowProjectileAction(level: i32, character: u16) void {
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
-fn blueShadowPlayerProjectileContact(level: i32, character: u16, id: u32) void {
+fn blueShadowPlayerProjectileContact(level: i32, character: u16, id: u32, weapon: i32) void {
     const hit = @import("projectile_actor_branch.zig").projectile_player_hit;
     mode = 58;
     setup();
     frame.level = level;
     win.store(u16, actor + 0xdc0, character);
+    contact_weapon = weapon;
+    defer contact_weapon = 7;
     contact_shot = id;
     defer contact_shot = 0;
     var token = std.mem.zeroes(Token);
@@ -1458,6 +1489,35 @@ fn blueShadowPlayerProjectileContact(level: i32, character: u16, id: u32) void {
     check(@src(), hit(actor, body) == 0 and s.fire_task_cursor == 0);
     contact_shot += 1;
     check(@src(), hit(actor, body) == 1 and hit(actor, body) == 0);
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+}
+fn geonosisImpactAdmission() void {
+    const hit = @import("projectile_actor_branch.zig").projectile_contact;
+    mode = 58;
+    setup();
+    frame.level = 79;
+    win.store(u16, actor + 0xdc0, 428);
+    win.store(u16, other + 0xdc0, 428);
+    var token = std.mem.zeroes(Token);
+    token.owner = actor;
+    token.owner_nonce = 1;
+    token.thread = win.GetCurrentThreadId();
+    token.release = frame.epoch;
+    token.epoch = frame.epoch;
+    token.sequence = frame.sequence;
+    token.frame = @intFromPtr(frame);
+    var lease: s.Lease = undefined;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+    check(@src(), hit(actor, body, &.{ 0, actor, 10, 0, 0, 0 }) == 1 and frame.fire_task_gate_count == 1 and @import("fire_validation.zig").valid(&frame.fire_task_gates[0]));
+    check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+    client = true;
+    token.release += 1;
+    check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+
+    check(@src(), hit(other, body, &.{ 0, other, 10, 0, 0, 0 }) == 0 and s.fire_task_cursor == 0);
+
+    check(@src(), hit(actor, body, &.{ 0, actor, 10, 0, 0, 0 }) == 1 and hit(actor, body, &.{ 0, actor, 10, 0, 0, 0 }) == 0);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 fn forceReleaseCountdown(level: i32) void {
@@ -1500,7 +1560,7 @@ fn forceReleaseCountdown(level: i32) void {
             eligible(other, .available, false) and !eligible(other, .first_target, true));
     }
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
-    if (level == 71) {
+    if (level == 71 or level == 73 or level == 74) {
         const apply = gate.apply;
         var motion = std.mem.zeroes(p.SyncCharacterMotionState);
         motion.clock = 45139;
@@ -1509,9 +1569,15 @@ fn forceReleaseCountdown(level: i32) void {
         admission.repeat = motion.clock;
         for ([_]struct { droid: u16, next: u16 }{
             .{ .droid = 321, .next = 321 },
+            .{ .droid = 321, .next = 333 },
+            .{ .droid = 333, .next = 321 },
             .{ .droid = 333, .next = 333 },
             .{ .droid = 333, .next = 191 },
+            .{ .droid = 321, .next = 199 },
         }) |variant| {
+            if (level != 74 and variant.next == 199) continue;
+            if (level != 71 and (variant.droid != 321 or variant.next == 191)) continue;
+
             win.store(u16, actor + 0xdc0, variant.droid);
             win.store(u16, other + 0xdc0, variant.next);
             client = false;
@@ -1520,7 +1586,7 @@ fn forceReleaseCountdown(level: i32) void {
             _ = apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
             check(@src(), expired(actor, 0x100) == 0);
             _ = apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-            if (variant.next == 191) {
+            if (variant.next == 191 or variant.next == 199) {
                 for ([_]u16{ 4, 5 }) |stage| {
                     check(@src(), apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 0, @ptrCast(&admission), &debug) == 0);
                 }
@@ -1532,10 +1598,31 @@ fn forceReleaseCountdown(level: i32) void {
             check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
             _ = apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
             _ = apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-            if (variant.next == 191) {
+            if (variant.next == 191 or variant.next == 199) {
                 for ([_]u16{ 4, 5 }) |stage| {
                     check(@src(), apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 0, @ptrCast(&admission), &debug) == 0);
                 }
+            }
+            check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+        }
+    }
+    if (level == 71 or level == 73) {
+        const throw_admission = @import("force_request.zig").force_throw_admission;
+        win.store(u16, other + 0xdc0, if (level == 71) 181 else 184);
+        put(other + 0x50, 0x203);
+        win.store(f32, other + 0x28, if (level == 71) 5.8 else 0);
+        win.store(f32, other + 0x2c, if (level == 73) 36.25 else 0);
+        for ([_]u32{ 1, 0 }) |host| {
+            client = host == 0;
+            token.release += 1;
+            check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, @intCast(host)) != 0);
+            if (client) {
+                check(@src(), throw_admission(actor, other, 0) == 1);
+                check(@src(), throw_admission(actor, other, 0x100) == 0 and s.fire_task_cursor == 1);
+            } else {
+                check(@src(), throw_admission(actor, other, 0) == 0 and frame.fire_task_gate_count == 0);
+                check(@src(), throw_admission(actor, other, 0x100) == 1 and frame.fire_task_gate_count == 1);
+                check(@src(), @import("fire_validation.zig").valid(&frame.fire_task_gates[0]));
             }
             check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
         }
@@ -1807,6 +1894,22 @@ fn blueShadowCompanionMotionOrder(level: i32) void {
         check(@src(), request(actor) == -1 and s.fire_task_cursor == 4);
         _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+
+        client = false;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        _ = gate.apply(actor, p.SYNC_ACTOR_FORCE_ELIGIBILITY, 0, 0, 0, null, &debug);
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+        client = true;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        check(@src(), request(actor) == 0 and s.fire_task_cursor == 0);
+        frame.fire_task_gate_count = 1;
+        check(@src(), request(actor) == -1 and s.fire_task_cursor == 0);
+        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
 }
 
@@ -1844,12 +1947,14 @@ fn blueShadowDroidMotionOrder(character: u16, extra_motion: bool, scripted_targe
     motion.velocity[0] = 2;
     const lead = if (scripted_target) p.SYNC_ACTOR_PRIMARY_PERCEPTION else p.SYNC_ACTOR_AIM_BASE;
     const lead_flags = if (scripted_target) p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET else 0;
+    const support_after_motion = character == 321 and extra_motion;
     check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
     _ = gate.apply(other, @intCast(lead), lead_flags, 0, 0, null, &debug);
     _ = gate.apply(other, p.SYNC_ACTOR_AIM_TASK, 0, 0, 1, null, &debug);
     if (extra_motion) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+    if (support_after_motion) _ = gate.apply(other, p.SYNC_FIRE_ATTACK_SUPPORT, 0, 0, 3, null, &debug);
     _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-    const count: u32 = if (extra_motion) 4 else 3;
+    const count: u32 = 3 + @as(u32, @intFromBool(extra_motion)) + @as(u32, @intFromBool(support_after_motion));
     check(@src(), frame.fire_task_gate_count == count and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 
     client = true;
@@ -1861,6 +1966,7 @@ fn blueShadowDroidMotionOrder(character: u16, extra_motion: bool, scripted_targe
     _ = gate.apply(other, @intCast(lead), lead_flags, 0, 0, null, &debug);
     check(@src(), gate.apply(other, p.SYNC_ACTOR_AIM_TASK, 0, 0, 0, null, &debug) == 1);
     if (extra_motion) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+    if (support_after_motion) check(@src(), gate.apply(other, p.SYNC_FIRE_ATTACK_SUPPORT, 0, 0, 0, null, &debug) == 3);
     check(@src(), s.fire_task_cursor == count);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 
@@ -1919,15 +2025,51 @@ fn blueShadowPadmeSupport() void {
         if (followed_by_jar_jar) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
-    for (0..6) |variant| {
+    frame.level = 71;
+    win.store(i16, actor + 0xdc0, 156);
+    win.store(i16, other + 0xdc0, 181);
+    for ([_]bool{ false, true }) |followed_by_obi_wan| {
+        for ([_]bool{ false, true }) |host_support| {
+            for ([_]u32{ 1, 0 }) |host| {
+                client = host == 0;
+                token.release += 1;
+                check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, @intCast(host)) != 0);
+                for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }) |stage, result| {
+                    _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, result, @ptrCast(&admission), &debug);
+                }
+                if (host_support or client) {
+                    var rex_support: c_int = 0;
+                    check(@src(), cb.cadence_apply_attack_support(actor, &rex_support) == @intFromBool(!host_support) and rex_support == 0);
+                }
+                if (followed_by_obi_wan) {
+                    _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+                    for ([_]u16{ 4, 5 }) |stage| {
+                        _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, 1, @ptrCast(&admission), &debug);
+                    }
+                }
+                check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+            }
+        }
+    }
+    query.manager_class = 0x84c2ac;
+    query.caller_site = 0x457f0a;
+    var scanned = std.mem.zeroes(p.SyncSpellItNodeState);
+    scanned.clock = motion.clock;
+    scanned.gizmo_class = 0x8480ac;
+    scanned.receiver_class = 0x820f64;
+    scanned.resource_name[0] = 1;
+    scanned.poi_count = 1;
+    scanned.poi_name = 1;
+    scanned.component_class = 1;
+    for (0..7) |variant| {
         const trailing = variant == 1;
         const rex = variant == 5;
         const follows_manager_checks = variant >= 3;
-        const admitted: c_int = @intFromBool(variant >= 4);
+        const admitted: c_int = @intFromBool(variant == 4 or variant == 5);
         frame.level = if (rex) 71 else 74;
         win.store(i16, actor + 0xdc0, if (rex) 156 else 188);
         win.store(i16, other + 0xdc0, switch (variant) {
-            3 => 184,
+            3, 6 => 184,
             4, 5 => 181,
             else => 199,
         });
@@ -1938,6 +2080,7 @@ fn blueShadowPadmeSupport() void {
         token.release += 1;
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
         _ = gate.apply(actor, prior_kind, stage, 0, 0, state, &debug);
+        if (variant == 6) _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_NODE, 0, 0, 0, @ptrCast(&scanned), &debug);
         _ = gate.apply(actor, p.SYNC_FIRE_ATTACK_SUPPORT, 0, 0, 3, null, &debug);
         if (!trailing) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         if (follows_manager_checks) for ([_]u16{ 4, 5 }) |eligibility| {
@@ -1949,12 +2092,37 @@ fn blueShadowPadmeSupport() void {
         token.release += 1;
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
         _ = gate.apply(actor, prior_kind, stage, 0, 0, state, &debug);
+        if (variant == 6) _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_NODE, 0, 0, 0, @ptrCast(&scanned), &debug);
         if (!trailing) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
         if (follows_manager_checks) for ([_]u16{ 4, 5 }) |eligibility| {
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, eligibility, 0, admitted, @ptrCast(&admission), &debug);
         };
         check(@src(), ci.cadence_finish() != 0 and s.fire_task_cursor == frame.fire_task_gate_count and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
+    frame.level = 73;
+    win.store(i16, actor + 0xdc0, 333);
+    win.store(i16, other + 0xdc0, 321);
+    win.store(f32, actor + 0x2c, 40.43);
+    for ([_]bool{ false, true }) |host_support| {
+        client = false;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 1) != 0);
+        _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        if (host_support) _ = gate.apply(actor, p.SYNC_FIRE_ATTACK_SUPPORT, 0, 0, 3, null, &debug);
+        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
+
+        client = true;
+        token.release += 1;
+        check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+        _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        var lab_support: c_int = 0;
+        check(@src(), cb.cadence_apply_attack_support(actor, &lab_support) == @intFromBool(!host_support));
+        check(@src(), lab_support == @as(c_int, if (host_support) 3 else 0));
+        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+    }
+    win.store(f32, actor + 0x2c, 0);
     frame.level = 74;
     win.store(i16, actor + 0xdc0, 188);
     win.store(i16, other + 0xdc0, 199);
@@ -1992,17 +2160,22 @@ fn blueShadowPadmeSupport() void {
     defer put(0xfb4940, 0);
     query.manager_class = 0x84c2ac;
     query.caller_site = 0x457f0a;
-    for (0..5) |variant| {
-        win.store(u16, other + 0xdc0, if (variant >= 3) 184 else 199);
-        const empty_query = variant == 1 or variant == 4;
+    for (0..7) |variant| {
+        const follows_obi_wan = variant == 6;
+        win.store(u16, other + 0xdc0, if (follows_obi_wan) 181 else if (variant >= 3) 184 else 199);
+        if (follows_obi_wan) {
+            win.store(f32, actor + 0x24, -20.84558);
+            win.store(f32, actor + 0x2c, 26.40705);
+        }
+        const empty_query = variant == 1 or variant == 4 or variant == 5;
         const stages: []const u16 = switch (variant) {
-            0, 3 => &.{ 4, 5, 2, 3 },
-            1, 4 => &.{ 4, 5, 2, 0, 1 },
+            0, 3, 6 => &.{ 4, 5, 2, 3 },
+            1, 4, 5 => &.{ 4, 5, 2, 0, 1 },
             else => &.{ 4, 5 },
         };
         const results: []const c_int = switch (variant) {
-            0, 3 => &.{ 0, 1, 0, 0 },
-            1, 4 => &.{ 0, 1, 1, 0, 1 },
+            0, 3, 6 => &.{ 0, 1, 0, 0 },
+            1, 4, 5 => &.{ 0, 1, 1, 0, 1 },
             else => &.{ 0, 0 },
         };
         client = false;
@@ -2013,10 +2186,10 @@ fn blueShadowPadmeSupport() void {
             _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, if (stage < 2) 0x24 else 0, result, @ptrCast(&admission), &debug);
         }
         if (empty_query) _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_QUERY, 0, 0, 0, @ptrCast(&query), &debug);
-        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-        if (variant == 4) {
-            _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 4, 0, 0, @ptrCast(&admission), &debug);
-            _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 5, 0, 0, @ptrCast(&admission), &debug);
+        if (variant != 5) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        if (variant == 3 or variant == 4 or follows_obi_wan) {
+            _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 4, 0, @intFromBool(follows_obi_wan), @ptrCast(&admission), &debug);
+            _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 5, 0, @intFromBool(follows_obi_wan), @ptrCast(&admission), &debug);
         }
         check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
 
@@ -2024,12 +2197,19 @@ fn blueShadowPadmeSupport() void {
         token.release += 1;
         check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
         _ = gate.apply(actor, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-        _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
-        if (variant == 4) {
+        if (variant == 3) {
+            for (stages, results) |stage, result| {
+                _ = gate.apply(actor, p.SYNC_ACTOR_SPELLIT_ADMISSION, stage, 0, result, @ptrCast(&admission), &debug);
+            }
+            var guest_only_support: c_int = 0;
+            check(@src(), cb.cadence_apply_attack_support(actor, &guest_only_support) == 1 and guest_only_support == 0);
+        }
+        if (variant != 5) _ = gate.apply(other, p.SYNC_ACTOR_CHARACTER_MOTION, 0, 0, 0, @ptrCast(&motion), &debug);
+        if (variant == 3 or variant == 4 or follows_obi_wan) {
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 4, 0, 0, @ptrCast(&admission), &debug);
             _ = gate.apply(other, p.SYNC_ACTOR_SPELLIT_ADMISSION, 5, 0, 0, @ptrCast(&admission), &debug);
         }
-        check(@src(), s.fire_task_cursor == frame.fire_task_gate_count and ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
+        check(@src(), ci.cadence_finish() != 0 and s.fire_task_cursor == frame.fire_task_gate_count and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
     }
 }
 
@@ -2434,18 +2614,18 @@ fn droidAimOrder(level: i32) void {
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0 and fault == 0);
 }
 
-fn hiddenLabAimBeforeMotion(target_character: u16) void {
+fn hiddenLabAimBeforeMotion(target_character: u16, moving_character: u16) void {
     mode = 58;
     setup();
     frame.level = 73;
-    win.store(u16, actor + 0xdc0, 321);
+    win.store(u16, actor + 0xdc0, moving_character);
     win.store(u16, node + 0xdc0, 321);
     win.store(u16, other + 0xdc0, target_character);
     win.store(u16, component + 0xdc0, 181);
-    if (target_character == 199) win.store(u16, receiver + 0xdc0, 184);
+    if (target_character == 188 or target_character == 199) win.store(u16, receiver + 0xdc0, 184);
     put(0xfb4940, switch (target_character) {
         184 => other,
-        199 => receiver,
+        188, 199 => receiver,
         else => 0,
     });
     put(0xfb4944, if (target_character == 181) other else component);
@@ -2516,6 +2696,7 @@ fn extraGuestForceScan(level: i32) void {
     client = true;
     token.release += 1;
     check(@src(), ci.cadence_bind_cohort(&token) != 0 and ci.cadence_frame_lease_get(&lease) != 0 and ci.cadence_begin(frame, 0) != 0);
+    check(@src(), cf.cadence_force_target_visibility(actor, other, 2, 1) == 0 and s.fire_task_cursor == 0 and fault == 0);
     check(@src(), cf.cadence_force_target_visibility(other, actor, 1, 1) == 0 and s.fire_task_cursor == 0 and fault == 0);
     check(@src(), cf.cadence_force_target_visibility(actor, other, 1, 0) == 1 and s.fire_task_cursor == 1);
     check(@src(), ci.cadence_finish() != 0 and ci.cadence_abort_frame(&lease) != 0);
@@ -2589,12 +2770,14 @@ pub fn main() void {
     arenaRunRandomAbi();
     rylothFighterDeath();
     geonosisVehicleDeath();
+    geonosisImpactAdmission();
     hiddenEnemyForceEligibility();
     blueShadowContactDecisions();
     blueShadowProjectileAction(73, 184);
     blueShadowProjectileAction(71, 156);
-    blueShadowPlayerProjectileContact(71, 156, 3432);
-    blueShadowPlayerProjectileContact(74, 188, 1268);
+    blueShadowPlayerProjectileContact(71, 156, 3432, 7);
+    blueShadowPlayerProjectileContact(74, 188, 1268, 7);
+    blueShadowPlayerProjectileContact(73, 184, 314, 9);
     blueShadowVindiSupport(321);
     blueShadowVindiSupport(333);
     blueShadowPadmeSupport();
@@ -2604,6 +2787,7 @@ pub fn main() void {
     forceReleaseCountdown(74);
     extraGuestForceScan(79);
     extraGuestForceScan(70);
+    extraGuestForceScan(73);
 }
 fn arenaRunRandomAbi() void {
     const random = @import("arena_run_random.zig");
@@ -2746,6 +2930,7 @@ fn arenaRunRandomChecks() void {
     blueShadowNativeOpponent(false);
     blueShadowNativeOpponent(true);
     blueShadowDroidMotionOrder(321, false, false);
+    blueShadowDroidMotionOrder(321, true, false);
     blueShadowDroidMotionOrder(333, true, false);
     blueShadowDroidMotionOrder(337, true, false);
     blueShadowDroidMotionOrder(333, false, true);
@@ -2763,9 +2948,11 @@ fn arenaRunRandomChecks() void {
     blueShadowGuestOnlyAim(false, 2, 321, false);
     blueShadowGuestOnlyAim(false, 1, 333, false);
     blueShadowGuestOnlyAim(true, 3, 333, false);
-    hiddenLabAimBeforeMotion(181);
-    hiddenLabAimBeforeMotion(184);
-    hiddenLabAimBeforeMotion(199);
+    hiddenLabAimBeforeMotion(181, 321);
+    hiddenLabAimBeforeMotion(184, 321);
+    hiddenLabAimBeforeMotion(188, 333);
+    hiddenLabAimBeforeMotion(199, 321);
+    hiddenLabAimBeforeMotion(199, 337);
     droidAimOrder(29);
     droidAimOrder(70);
     droidAimOrder(71);

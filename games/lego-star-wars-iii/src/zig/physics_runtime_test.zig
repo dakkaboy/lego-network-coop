@@ -86,7 +86,7 @@ export fn entities_observed_identity(_: usize, slot: *u32, generation: *u32) c_i
     return 1;
 }
 export fn entities_actor(slot: u32, generation: u32) usize {
-    return if (mode == 405 and slot == 22 and generation == 45) 0xfb2000 else 0;
+    return if ((mode == 405 and slot == 22 and generation == 45) or (mode == 406 and slot == 2 and generation == 7)) 0xfb2000 else 0;
 }
 export fn spellit_input_install() c_int {
     return 1;
@@ -480,6 +480,39 @@ fn install() void {
 }
 extern fn blue_shadow_blast_register(usize, usize) void;
 extern fn blue_shadow_blast_update() void;
+fn corridorRexBlast(level: i32) void {
+    mode = 406;
+    setup();
+    frame.level = level;
+    const owner = 0xfb2000;
+    const native_slot = 0xfb3358 + 3 * 64;
+    @memset(bytes(0xfb3358, 512), 0);
+    put(0xfb30b0, 3);
+    win.store(u16, owner + 0xdc0, 156);
+    const position = [3]u32{ 0xbe5852b9, 0x3ea4e23e, 0x4157942f };
+    win.store([3]u32, descriptor + 0x60, position);
+    const args = [9]u32{ 0x456fb0, descriptor + 0x60, 0x3f800000, 0x3f000000, owner, 0xce99e0, 0x180041, 0xffffffff, 0 };
+    const seed = (91 * 0x24cd + 1) & 0xffff;
+    const local = [16]u32{ 0, 0, owner, 0, position[0], position[1], position[2], 0x3f800000, 0, 0x3f000000, 0x180041, 0x80c, 0xfffe0000 | seed, 0x01010000, 0xff, 0 };
+    check(@src(), s.physics_input_begin(frame, 1) != 0);
+    blue_shadow_blast_register(@intFromPtr(&args), 0);
+    win.store([16]u32, native_slot, local);
+    blue_shadow_blast_update();
+    check(@src(), frame.physics_choice_count == 1 and s.physics_input_finish() != 0);
+    const choice = &frame.physics_choices[0];
+    check(@src(), choice.payload.blast.words[2] == 3 and choice.payload.blast.words[15] == 7);
+    var invalid = choice.*;
+    invalid.payload.blast.words[2] = owner;
+    check(@src(), !@import("physics_validation.zig").valid(&invalid));
+
+    current.cohort.release += 1;
+    @memset(bytes(native_slot, 64), 0);
+    check(@src(), s.physics_input_begin(frame, 0) != 0);
+    blue_shadow_blast_update();
+    const actual = win.load([16]u32, native_slot);
+    check(@src(), std.mem.eql(u32, &actual, &local) and s.physics_input_finish() != 0);
+}
+
 fn labBlast() void {
     mode = 405;
     setup();
@@ -576,6 +609,26 @@ fn labBlast() void {
         }
     }
 
+    const previous_slot = native_slot - 64;
+    var unrelated = canonical;
+    unrelated[10] = 0x4027;
+    for ([_]bool{ true, false }) |same_origin| {
+        current.cohort.release += 1;
+        var expired = canonical;
+        expired[8] = expired[9];
+        if (!same_origin) expired[4] = 0x40000000;
+        win.store([16]u32, previous_slot, expired);
+        win.store([16]u32, native_slot, unrelated);
+        check(@src(), s.physics_input_begin(frame, 0) != 0);
+        blue_shadow_blast_update();
+        const preserved = win.load([16]u32, native_slot);
+        const recovered = win.load([16]u32, previous_slot);
+        check(@src(), std.mem.eql(u32, &unrelated, &preserved));
+        check(@src(), std.mem.eql(u32, if (same_origin) &canonical else &expired, &recovered));
+        check(@src(), (s.physics_input_finish() != 0) == same_origin);
+    }
+    @memset(bytes(previous_slot, 64), 0);
+
     current.cohort.release += 1;
     @memset(bytes(native_slot, 64), 0);
     frame.actor_count = 1;
@@ -587,8 +640,44 @@ fn labBlast() void {
     check(@src(), s.physics_input_begin(frame, 0) != 0);
     blue_shadow_blast_update();
     check(@src(), win.load(u32, native_slot) == 1 << 24 and s.physics_input_finish() != 0);
+
+    current.cohort.release += 1;
+    @memset(bytes(native_slot, 64), 0);
+    frame.physics_choice_count = 2;
+    frame.physics_choices[0] = std.mem.zeroes(p.SyncPhysicsChoice);
+    frame.physics_choices[0].kind = p.SYNC_PHYSICS_BREAKUP_LAUNCH;
+    frame.physics_choices[1] = captured;
+    check(@src(), s.physics_input_begin(frame, 0) != 0);
+    blue_shadow_blast_update();
+    const interleaved = win.load([16]u32, native_slot);
+    check(@src(), std.mem.eql(u32, &canonical, &interleaved) and s.cursor == 0);
+    s.consume(1);
+    check(@src(), s.cursor == 2 and s.physics_input_finish() != 0);
     s.physics_input_cancel();
 }
+fn labDebrisRenderLod() void {
+    const medium = "LEGS_MEDIUM_Blowup\x00";
+    const high = "LEGS_HIGH_Blowup\x00";
+    for ([_]i32{ 73, 74 }) |level| {
+        setup();
+        frame.level = level;
+        put(descriptor + 4, 322);
+        @memcpy(bytes(name, medium.len), medium);
+        check(@src(), s.physics_input_begin(frame, 1) != 0);
+        _ = e.physics_apply_breakup_launch(descriptor, handle, @intFromPtr(matrix), @intFromPtr(scale), 0, 0);
+        e.physics_effect_birth(pool);
+        check(@src(), frame.physics_choice_count == 4);
+        client();
+        @memcpy(bytes(name, high.len), high);
+        _ = e.physics_apply_breakup_launch(descriptor, handle, @intFromPtr(matrix), @intFromPtr(scale), 0, 0);
+        e.physics_effect_birth(pool);
+        check(@src(), (s.physics_input_finish() != 0) == (level == 73));
+        if (level == 73) check(@src(), fault == 0) else check(@src(), fault == 15);
+        s.physics_input_cancel();
+    }
+    @memcpy(bytes(name, 8), "fixture\x00");
+}
+
 pub fn main() void {
     check(@src(), @sizeOf(Snapshot) == 1100 and @intFromPtr(&image) < 0x700000 and @intFromPtr(&image) + image.len > 0xfc0000);
     for ([_]usize{ 0xe50000, 0xe60000, 0xfa0000, 0xfb0000 }) |address| protect(address, 0x10000);
@@ -600,7 +689,10 @@ pub fn main() void {
     }
     @memcpy(bytes(name, 8), "fixture\x00");
     install();
+    labDebrisRenderLod();
     labBlast();
+    corridorRexBlast(70);
+    corridorRexBlast(71);
     setup();
     check(@src(), s.physics_input_begin(frame, 1) != 0);
     var a = std.mem.zeroes(p.SyncPhysicsChoice);

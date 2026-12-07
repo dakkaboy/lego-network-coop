@@ -70,6 +70,7 @@ fn decisions() void {
     f.bound.epoch += 1;
     begin(false);
     check(@src(), !finish() and f.faults == 3 and state.clonewars_native_tick_failure[3] == 3);
+    check(@src(), state.clonewars_native_tick_failure[5] == 0x888889 and state.clonewars_native_tick_failure[7] == 100);
     next(true);
     frame.tick_gate_count = p.SYNC_MAX_TICK_GATES;
     _ = state.native_tick_decision(0x888889, 1);

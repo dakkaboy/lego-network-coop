@@ -77,6 +77,14 @@ pub fn consume(count: u32) void {
     while (cursor < frame.?.physics_choice_count and consumed[cursor]) cursor += 1;
     clonewars_physics_input_debug[1] +%= count;
 }
+pub fn pending(index: u32) bool {
+    return index >= cursor and index < frame.?.physics_choice_count and !consumed[index];
+}
+pub fn consumeIndex(index: u32) void {
+    consumed[index] = true;
+    consume(0);
+    clonewars_physics_input_debug[1] +%= 1;
+}
 pub fn rest(local: *const p.SyncPhysicsChoice) ?u32 {
     if (!live() or failed or host or local.kind != p.SYNC_PHYSICS_EFFECT_REST or !validation.valid(local)) return null;
     var selected: ?u32 = null;
@@ -89,9 +97,7 @@ pub fn rest(local: *const p.SyncPhysicsChoice) ?u32 {
         selected = i;
     }
     if (selected) |index| {
-        consumed[index] = true;
-        clonewars_physics_input_debug[1] +%= 1;
-        while (cursor < frame.?.physics_choice_count and consumed[cursor]) cursor += 1;
+        consumeIndex(index);
         return frame.?.physics_choices[index].payload.basic.recipe[0];
     }
     return null;

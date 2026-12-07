@@ -8,7 +8,7 @@ export fn swamp_droid_model_branch(actor: usize) u32 {
     const local: u32 = @intFromBool(s.load(u16, actor + 0x2f4) == 22 and s.load(u32, actor + 0xc84) & 0x100000 == 0);
     if (!s.ready() or s.frame.?.level != 70) return local;
     const character = s.load(u16, actor + 0xdc0);
-    if (character != 321 and character != 337) return local;
+    if (character != 321 and character != 333 and character != 337) return local;
     const slot = s.entities_slot(actor);
     const generation = s.entities_generation(actor);
     const site = s.site.SWAMP_DROID_MODEL_BRANCH;

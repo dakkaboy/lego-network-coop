@@ -30,8 +30,10 @@ fn blueShadowDroidMotion(level: i32, host: *const p.SyncModelInput, local: *cons
 
         // The swamp producer has already replayed the native stationary branch.
         if (host.character == 337) return a == 0xffff and b == 22;
+        if (host.character == 333) return host.input_mode == 3 and local.input_mode == 3 and a == 0xffff and b == 22;
         return host.character == 321 and
             (((a == 0xffff or a == 10) and b == 22) or
+                (host.input_mode == 1 and local.input_mode == 1 and a == 0 and b == 1) or
                 (host.input_mode == 3 and local.input_mode == 3 and a == 0 and b == 0xffff));
     }
     if (level != 71 and level != 73 and level != 74) return false;
@@ -45,7 +47,14 @@ fn blueShadowDroidMotion(level: i32, host: *const p.SyncModelInput, local: *cons
     if (level == 73 and host.character == 321 and ((a == 0xffff and b == 10) or (a == 10 and b == 0xffff))) return true;
     if (host.character == 321 and a == 1 and b == 114 and
         (level == 73 or (level == 71 and (host.input_mode == 1 or host.input_mode == 3) and local.input_mode == 1))) return true;
-    if (level == 73 and host.character == 333 and ((a == 102 and b == 0xffff) or (a == 0xffff and b == 102))) return true;
+    if (level == 73 and host.character == 333) {
+        if ((a == 102 and b == 0xffff) or (a == 0xffff and b == 102)) return true;
+        if (host.input_mode == 1 and local.input_mode == 1 and a == 102 and (b == 10 or b == 47)) return true;
+    }
+    if (level == 73 and host.input_mode == 3 and local.input_mode == 3 and
+        a == 27 and b == 0xffff) return true;
+    if (level == 73 and host.character == 321 and host.input_mode == 1 and local.input_mode == 1 and
+        a == 27 and b == 10) return true;
     return (a == 114 and (b == 0xffff or (level == 71 and b == 13))) or
         (b == 114 and (a == 0xffff or (level == 71 and a == 13)));
 }
@@ -172,10 +181,20 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                             (e.context.action == 10 and raw.context.action == 29) or
                             (e.input_mode == 1 and raw.input_mode == 1 and
                                 ((e.context.action == 11 and (raw.context.action == 20 or raw.context.action == 29)) or
+                                    (e.context.action == 10 and (raw.context.action == 11 or raw.context.action == 92)) or
+                                    (e.context.action == 92 and raw.context.action == 20) or
                                     (e.context.action == 0xffff and raw.context.action == 1))) or
                             (e.context.action == 0xffff and (raw.context.action == 11 or raw.context.action == 20))))))
             {
                 local.context.action = e.context.action;
+            }
+            // After the Vindi cutscene, the B2 can enter action 102 one substate behind.
+            if (frame.level == 73 and resolved == actor and e.character == 333 and raw.character == 333 and
+                e.input_mode == 1 and raw.input_mode == 1 and e.context.actor_4c_mask == 1 and
+                e.context.action == 102 and raw.context.action == 102 and
+                e.context.substate_2fa == 1 and raw.context.substate_2fa == 0)
+            {
+                local.context.substate_2fa = e.context.substate_2fa;
             }
             if (local.context.actor_4c_mask == 0) {
                 local.context.cf4_raw = e.context.cf4_raw;
@@ -211,6 +230,8 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
     s.raw_source_context = raw.context;
     s.canonicalized_fields = mask;
     if (state.journal.host == 0) {
+        if (local.context.substate_2fa != raw.context.substate_2fa)
+            win.store(u8, actor + 0x2fa, @intCast(local.context.substate_2fa));
         if (e.context.actor_4c_mask == 0 and raw.context.cf4_raw != e.context.cf4_raw) {
             win.store(u32, actor + 0xcf4, e.context.cf4_raw);
             state.clonewars_model_visibility_debug[0] +%= 1;

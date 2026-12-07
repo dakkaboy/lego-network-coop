@@ -46,8 +46,11 @@ fn read(comptime T: type, address: usize) T {
 fn readable(address: usize, length: usize) bool {
     return win.accessible(address, length, false);
 }
-fn describeHandle(handle: usize, choice: *Choice) bool {
-    return @import("breakup_source.zig").resolve(handle, state.frame.?.epoch, &choice.payload.basic.name_hash);
+fn describeHandle(handle: usize, key: *[2]u32) bool {
+    const frame = state.frame.?;
+    if (!breakup.resolve(handle, frame.epoch, key)) return false;
+    key.* = breakup.canonicalMesh(frame.level, key.*);
+    return true;
 }
 fn describe(effect: usize, kind: u32, site: u32, choice: *Choice) bool {
     if (!readable(effect, 0x168)) return false;
@@ -56,7 +59,7 @@ fn describe(effect: usize, kind: u32, site: u32, choice: *Choice) bool {
     choice.site = site;
     const basic = &choice.payload.basic;
     basic.flags = read(u32, effect + 0x11c);
-    if (!describeHandle(effect + 0x160, choice)) return false;
+    if (!describeHandle(effect + 0x160, &basic.name_hash)) return false;
     basic.model = read(u16, effect + 0x156);
     basic.clock = read(u32, 0xfb4b6c);
     basic.recipe = read([6]u32, effect + 0x124);
@@ -79,7 +82,7 @@ fn launchSource(descriptor: usize, handle: usize, native_frame: usize) LaunchSou
         source.model = breakup.team_breakup_type;
     }
     var mesh: [2]u32 = undefined;
-    if (!breakup.resolve(handle, state.frame.?.epoch, &mesh)) return source;
+    if (!describeHandle(handle, &mesh)) return source;
     if (!team_breakup) {
         source.name = mesh;
     } else if (read(usize, native_frame + 12) == descriptor) {
@@ -294,7 +297,7 @@ pub export fn physics_effect_birth(node: usize) void {
     b.flags = read(u32, node + 0x11c);
     b.model = read(u16, node + 0x156);
     b.recipe[0..3].* = .{ read(u32, node + 0xf8), read(u32, node + 0x100), read(u32, node + 0x104) };
-    if (!describeHandle(node + 0x160, &choice) or !validation.valid(&choice)) {
+    if (!describeHandle(node + 0x160, &b.name_hash) or !validation.valid(&choice)) {
         _ = state.fail(1, &choice, null);
         return;
     }

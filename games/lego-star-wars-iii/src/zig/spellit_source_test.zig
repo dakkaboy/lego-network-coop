@@ -289,6 +289,9 @@ pub fn main() void {
     put(scene + 0x30, second_receiver);
     put(scene + 0x44, 2);
     check(@src(), !level.source(body, &support_key) and level.resolve(support_key[0], support_key[1]) == 0);
+    put(second_receiver + 0x1a0, 0x2d2d2d2d);
+    check(@src(), level.source(body, &support_key) and level.resolve(support_key[0], support_key[1]) == body);
+    put(second_receiver + 0x1a0, second_body);
     const origins = @import("zillo_support_origin.zig");
     var first: origins.Origin = .{ .clock = 268, .actor_slot = 3, .generation = 28, .throw_slot = 0, .model = 5 };
     origins.remember(world, receiver, body, first);

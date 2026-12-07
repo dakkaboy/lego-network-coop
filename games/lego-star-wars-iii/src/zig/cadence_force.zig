@@ -8,7 +8,7 @@ fn hostScannedForceCaster(frame: *const p.SyncFrame, query: *const p.SyncForceQu
     for (frame.fire_task_gates[0..frame.fire_task_gate_count]) |*entry| {
         if (entry.kind != p.SYNC_ACTOR_FORCE_VISIBILITY) continue;
         const host = &entry.payload.force;
-        if (host.caster_slot == query.caster_slot and host.caster_generation == query.caster_generation) return true;
+        if (host.caster_slot == query.caster_slot and host.caster_generation == query.caster_generation and host.mode == query.mode and host.clock == query.clock) return true;
     }
     return false;
 }
@@ -37,10 +37,7 @@ pub export fn cadence_force_target_visibility(candidate: usize, caster: usize, m
     const local: c_int = @intFromBool(visible != 0);
     const frame = s.journal.frame.?;
     // An extra local scan must not pick a target for a player the host did not scan.
-    const geonosis_player = frame.level == 79 and input.caster_slot < 2 and (mode == 1 or mode == 2);
-    const swamp_ahsoka = frame.level == 70 and mode == 1 and s.read(u16, caster + 0xdc0) == 191 and
-        (caster == s.read(usize, 0xfb4940) or caster == s.read(usize, 0xfb4944));
-    if ((geonosis_player or swamp_ahsoka) and s.journal.host == 0 and s.journal.failed == 0 and
+    if ((mode == 1 or mode == 2) and s.journal.host == 0 and s.journal.failed == 0 and
         !hostScannedForceCaster(frame, &input))
     {
         s.clonewars_force_target_debug[2] +%= @intFromBool(local != 0);

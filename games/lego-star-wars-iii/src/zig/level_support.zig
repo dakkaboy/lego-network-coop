@@ -69,7 +69,7 @@ fn staticLevelSupport(read: *Reader, hash: *Hash, body: usize, owner: usize, own
 }
 fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     var body_class: u32 = 0;
-    if (!read.readable(body, 0xa0) or !read.imageClass(body, &body_class)) return false;
+    if (body % @alignOf(usize) != 0 or !read.readable(body, 0xa0) or !read.imageClass(body, &body_class)) return false;
     const kind = win.load(u8, body + 0x19) & 0x60;
     if (kind != 0x40 and kind != 0x20) return false;
     const owner = win.load(usize, body + 0x28);
@@ -138,7 +138,7 @@ pub fn source(body: usize, output: *[2]u32) bool {
         if (current != owner and read.readable(current, 0x1a4)) {
             const other_body = win.load(usize, current + 0x1a0);
             var other: Identity = undefined;
-            if (read.readable(other_body, 0xa0) and win.load(usize, other_body + 0x28) == current and key(&read, ctx, other_body, &other)) {
+            if (other_body % @alignOf(usize) == 0 and read.readable(other_body, 0xa0) and win.load(usize, other_body + 0x28) == current and key(&read, ctx, other_body, &other)) {
                 if (std.meta.eql(first.words, other.words)) return false;
                 if ((first.origin == .absent or other.origin == .invalid) and std.meta.eql(first.legacy, other.legacy)) return false;
             }

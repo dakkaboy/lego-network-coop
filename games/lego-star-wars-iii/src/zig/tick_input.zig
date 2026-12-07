@@ -32,7 +32,7 @@ pub export fn native_tick_begin(next: ?*s.p.SyncFrame, authority: c_int, origina
 }
 pub export fn native_tick_finish() c_int {
     if (!s.live(4)) return 0;
-    if (!s.host and s.cursor != s.frame.?.tick_gate_count and !s.failed) s.fail(3, 0, 0, null);
+    if (!s.host and s.cursor != s.frame.?.tick_gate_count and !s.failed) s.fail(3, 0, s.clock(), s.firstExpected());
     const result = !s.failed;
     s.active = false;
     return @intFromBool(result);

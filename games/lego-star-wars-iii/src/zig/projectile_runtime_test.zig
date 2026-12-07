@@ -683,7 +683,7 @@ fn extraBombRoomPadmeShot() void {
     check(@src(), lifecycle.projectiles_finish() != 0);
 }
 
-fn missingLaboratoryProjectileChild() void {
+fn missingLaboratoryProjectileChild(depth: u8) void {
     mode = 37;
     setup(false);
     session.level = 73;
@@ -700,14 +700,14 @@ fn missingLaboratoryProjectileChild() void {
     shot.origin = .{ 1.837059, 0.1157198, 40.32833 };
     shot.transform = transform.*;
     shot.source = p.SYNC_SHOT_PROJECTILE_CHILD;
-    shot.depth = 1;
+    shot.depth = depth;
     shot.has_projectile_seed = 1;
     frame.projectile_count = 1;
     frame.projectiles[0].id = shot.id;
     begin();
     check(@src(), native_calls == 0 and lifecycle.projectiles_dispatch_pending() == 1);
     check(@src(), lifecycle.projectiles_dispatch_complete() != 0 and native_calls == 1 and tracking.find(652) != null);
-    check(@src(), secondary_calls == 1 and native_input[4] == 1);
+    check(@src(), secondary_calls == 1 and native_input[4] == depth);
     phase = 3;
     check(@src(), lifecycle.projectiles_finish() != 0);
 }
@@ -803,7 +803,8 @@ pub fn main() void {
     replayRetainedShot(74, 7, false, false, p.SYNC_SHOT_WEAPON);
     replayRetainedShot(74, 7, false, false, p.SYNC_SHOT_ACTOR_FOLLOWUP);
     extraBombRoomPadmeShot();
-    missingLaboratoryProjectileChild();
+    missingLaboratoryProjectileChild(1);
+    missingLaboratoryProjectileChild(2);
     laboratoryConstructorRetention();
     installedHooks();
 }

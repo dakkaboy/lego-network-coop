@@ -157,8 +157,8 @@ fn droidDecisionClock(entry: *const p.SyncFireTaskGate) u32 {
     };
 }
 fn declinedSwampTargetProbe(entry: *const p.SyncFireTaskGate) bool {
-    return entry.kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and entry.flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET and
-        entry.value == 0 and combatDroid(entry.character);
+    return entry.kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and entry.flags <= p.SYNC_PERCEPTION_SCRIPT_ASSIGNED_TARGET and
+        entry.action == 0 and entry.value == 0 and combatDroid(entry.character);
 }
 fn forceScan(kind: u32) bool {
     return kind == p.SYNC_ACTOR_FORCE_VISIBILITY or kind == p.SYNC_ACTOR_FORCE_GEOMETRY;
@@ -198,6 +198,20 @@ pub fn labForceRequestFollowedByCompanion(clock: u32) bool {
     if (labCompanionAdmission(next.character, next.kind, next.flags, next.action)) return next.payload.state.repeat == clock;
     return next.character == 138 and next.kind == p.SYNC_ACTOR_CHARACTER_MOTION and
         next.flags == 0 and next.action == 0 and next.payload.character_motion.clock == clock;
+}
+pub fn labCompanionMovesWithoutForceRequest(clock: u32) bool {
+    const frame = s.journal.frame.?;
+    const cursor = s.fire_task_cursor;
+    if (frame.level != 73 or cursor >= frame.fire_task_gate_count) return false;
+    const next = &frame.fire_task_gates[cursor];
+    if (next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.character != 138 or
+        next.flags != 0 or next.action != 0 or next.payload.character_motion.clock != clock) return false;
+
+    // Leave any host request queued for its native call. Only decline a guest-only branch.
+    for (frame.fire_task_gates[cursor..frame.fire_task_gate_count]) |entry| {
+        if (entry.kind == p.SYNC_ACTOR_FORCE_ELIGIBILITY and entry.character == 184 and entry.flags == 0) return false;
+    }
+    return true;
 }
 fn afterLabForce(clock: u32) ?usize {
     const caster = labForceRequestOwner(clock) orelse return null;
@@ -275,7 +289,7 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
     const swamp_aim = frame.level == 70 and state != null and (droidAim(head.kind, head.character) or declinedSwampTargetProbe(head));
     const corridor_aim = frame.level == 71 and state != null;
     const swamp_probe = swamp_aim and kind == p.SYNC_ACTOR_PRIMARY_PERCEPTION and
-        flags == p.SYNC_PERCEPTION_SCRIPT_ATTACK_TARGET and action == 0 and local == 0;
+        flags <= p.SYNC_PERCEPTION_SCRIPT_ASSIGNED_TARGET and action == 0 and local == 0;
     const droid_aim = (frame.level == 29 or frame.level == 70 or corridor_aim) and (droidAim(head.kind, head.character) or swamp_aim) and s.valid(actor, 0x1440) and
         (droidAim(kind, s.read(i16, actor + 0xdc0)) or (swamp_probe and combatDroid(s.read(i16, actor + 0xdc0))));
     if (!competitor and !companion and !blue_shadow_motion and !droid_aim) return null;
@@ -339,6 +353,17 @@ fn replayEarlyActorGate(op: *const s.Lease, actor: usize, kind: u32, flags: u16,
                 const identity = s.reference(entry);
                 const owner = s.entities_resolve_reference(&identity);
                 if (droid_motion_block or owner == 0 or owner == actor or !s.live(op)) return null;
+                continue;
+            }
+            if (frame.level == 70 and droid_motion_block and entry.kind == p.SYNC_FIRE_ATTACK_SUPPORT and
+                entry.character == 321 and entry.value == 3 and entry.flags == 0 and entry.action == 0)
+            {
+                const prior = &frame.fire_task_gates[i - 1];
+                const identity = s.reference(entry);
+                if (prior.kind != kind or prior.payload.character_motion.clock != motion_clock or
+                    !equal(&identity, &s.reference(prior))) return null;
+                const owner = s.entities_resolve_reference(&identity);
+                if (owner == 0 or owner == actor or !s.live(op)) return null;
                 continue;
             }
             if (entry.kind != kind or entry.payload.character_motion.clock != motion_clock or
@@ -457,26 +482,65 @@ pub fn replayResoluteSpellItNode(scope: *const s.SpellItScope, state: *p.SyncSpe
     return .absent;
 }
 
-fn padmeSupportNoOp(previous: *const p.SyncFireTaskGate, support: *const p.SyncFireTaskGate, clock: u32) bool {
-    if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.character != 188 or support.value != 3 or
-        previous.slot != support.slot or previous.generation != support.generation or previous.value != 0) return false;
-    return switch (previous.kind) {
-        p.SYNC_ACTOR_SPELLIT_QUERY => previous.payload.spellit.clock == clock,
-        p.SYNC_ACTOR_SPELLIT_ADMISSION => previous.flags == 3 and previous.action == 0 and previous.payload.state.repeat == clock,
-        else => false,
-    };
-}
-
-pub fn skipTrailingPadmeSupport(op: *const s.Lease) void {
-    const frame = s.journal.frame.?;
-    const cursor = s.fire_task_cursor;
-    if (frame.level != 74 or cursor == 0 or cursor + 1 != frame.fire_task_gate_count) return;
-    if (padmeSupportNoOp(&frame.fire_task_gates[cursor - 1], &frame.fire_task_gates[cursor], s.read(u32, 0xfb4b6c)) and s.live(op)) {
-        s.fire_task_cursor += 1;
+fn padmeSupportNoOp(frame: *const p.SyncFrame, cursor: usize, clock: u32) bool {
+    const support = &frame.fire_task_gates[cursor];
+    if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.character != 188 or support.value != 3) return false;
+    const identity = s.reference(support);
+    var index = cursor - 1;
+    while (true) {
+        const previous = &frame.fire_task_gates[index];
+        if (previous.value != 0 or !equal(&identity, &s.reference(previous))) return false;
+        switch (previous.kind) {
+            p.SYNC_ACTOR_SPELLIT_QUERY => {
+                const query = &previous.payload.spellit;
+                return query.clock == clock and (index == cursor - 1 or
+                    (query.manager_class == 0x84c2ac and query.caller_site == 0x457f0a));
+            },
+            p.SYNC_ACTOR_SPELLIT_ADMISSION => return index == cursor - 1 and
+                previous.flags == 3 and previous.action == 0 and previous.payload.state.repeat == clock,
+            p.SYNC_ACTOR_SPELLIT_NODE => {
+                if (index == 0 or previous.flags != 0 or previous.action != 0 or previous.payload.spellit_node.clock != clock) return false;
+                index -= 1;
+            },
+            else => return false,
+        }
     }
 }
 
-fn followedByManagerChecks(frame: *const p.SyncFrame, motion_index: usize, next: *const p.SyncFireTaskGate, clock: u32, admitted: c_int) bool {
+pub fn skipTrailingPadmeNoOp(op: *const s.Lease) void {
+    const frame = s.journal.frame.?;
+    const cursor = s.fire_task_cursor;
+    if (frame.level != 74 or cursor == 0) return;
+    const clock = s.read(u32, 0xfb4b6c);
+    const previous = &frame.fire_task_gates[cursor - 1];
+    if (cursor + 1 == frame.fire_task_gate_count and
+        padmeSupportNoOp(frame, cursor, clock) and s.live(op))
+    {
+        s.fire_task_cursor += 1;
+        return;
+    }
+    if (cursor + 6 != frame.fire_task_gate_count or previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or
+        previous.character != 188 or previous.payload.character_motion.clock != clock) return;
+    const identity = s.reference(previous);
+    const query_index = cursor + 5;
+    const query = &frame.fire_task_gates[query_index];
+    if (query.kind != p.SYNC_ACTOR_SPELLIT_QUERY or query.value != 0 or query.payload.spellit.clock != clock or
+        query.payload.spellit.manager_class != 0x84c2ac or query.payload.spellit.caller_site != 0x457f0a or
+        s.early_actor_gates.isSet(query_index) or !equal(&identity, &s.reference(query))) return;
+    for ([_]u16{ 4, 5, 2, 0, 1 }, [_]c_int{ 0, 1, 1, 0, 1 }, cursor..query_index) |stage, outcome, index| {
+        const entry = &frame.fire_task_gates[index];
+        const action: u16 = if (stage < 2) 0x24 else 0;
+        if (s.early_actor_gates.isSet(index) or entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or
+            entry.flags != stage or entry.action != action or entry.value != outcome or
+            entry.payload.state.repeat != clock or !equal(&identity, &s.reference(entry))) return;
+    }
+    const player_one = s.read(usize, 0xfb4940);
+    if (player_one != 0 and s.entities_resolve_reference(&identity) == player_one and s.live(op)) {
+        s.fire_task_cursor = frame.fire_task_gate_count;
+    }
+}
+
+pub fn followedByManagerChecks(frame: *const p.SyncFrame, motion_index: usize, next: *const p.SyncFireTaskGate, clock: u32, admitted: c_int) bool {
     if (motion_index + 2 >= frame.fire_task_gate_count) return false;
     for ([_]u16{ 4, 5 }, motion_index + 1..) |stage, index| {
         const entry = &frame.fire_task_gates[index];
@@ -484,6 +548,28 @@ fn followedByManagerChecks(frame: *const p.SyncFrame, motion_index: usize, next:
             entry.flags != stage or entry.action != 0 or entry.value != admitted or entry.payload.state.repeat != clock) return false;
     }
     return true;
+}
+
+fn skipDeniedPadmeBeforeObiWan(op: *const s.Lease, actor: usize, clock: u32) void {
+    const frame = s.journal.frame.?;
+    const cursor = s.fire_task_cursor;
+    const next_index = cursor + 4;
+    if (frame.level != 74 or cursor == 0 or next_index >= frame.fire_task_gate_count) return;
+    const previous = &frame.fire_task_gates[cursor - 1];
+    const next = &frame.fire_task_gates[next_index];
+    if (previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.character != 188 or previous.payload.character_motion.clock != clock or
+        next.kind != p.SYNC_ACTOR_CHARACTER_MOTION or next.character != 181 or next.slot == previous.slot or
+        next.payload.character_motion.clock != clock or !followedByManagerChecks(frame, next_index, next, clock, 1)) return;
+    const identity = s.reference(previous);
+    for ([_]u16{ 4, 5, 2, 3 }, [_]c_int{ 0, 1, 0, 0 }, cursor..next_index) |stage, outcome, index| {
+        const entry = &frame.fire_task_gates[index];
+        if (s.early_actor_gates.isSet(index) or entry.kind != p.SYNC_ACTOR_SPELLIT_ADMISSION or
+            entry.flags != stage or entry.action != 0 or entry.value != outcome or entry.payload.state.repeat != clock or
+            !equal(&identity, &s.reference(entry))) return;
+    }
+    const padme = s.entities_resolve_reference(&identity);
+    if (padme != s.read(usize, 0xfb4940) or !s.valid(padme, 0x1440) or s.read(f32, padme + 0x24) >= -17 or s.read(f32, padme + 0x2c) <= 24) return;
+    if (s.entities_resolve_reference(&s.reference(next)) == actor and s.live(op)) s.fire_task_cursor = next_index;
 }
 
 fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [*]const u8) void {
@@ -500,13 +586,16 @@ fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [
         if (support.character != 156 or support.value != 3 or previous.kind != p.SYNC_ACTOR_SPELLIT_QUERY or
             previous.payload.spellit.clock != clock or next.character != 181 or next.slot == support.slot or
             !followedByManagerChecks(frame, cursor + 1, next, clock, 1)) return;
-    } else if (frame.level == 71) {
-        if (support.kind != p.SYNC_ACTOR_FORCE_ELIGIBILITY or support.flags != 3 or support.action != 0 or support.value != 0 or
+    } else if (support.kind == p.SYNC_ACTOR_FORCE_ELIGIBILITY) {
+        const lab_droid = frame.level == 73 and support.character == 321;
+        const lift_companion = frame.level == 74 and next.character == 199 and followedByManagerChecks(frame, cursor + 1, next, clock, 0);
+        const lift_droid = frame.level == 74 and support.character == 321 and (combatDroid(next.character) or lift_companion);
+        if ((frame.level != 71 and !lab_droid and !lift_droid) or support.flags != 3 or support.action != 0 or support.value != 0 or
             previous.kind != p.SYNC_ACTOR_CHARACTER_MOTION or previous.payload.character_motion.clock != clock or
             (support.character != 321 and support.character != 333) or previous.character != support.character or
             next.slot == support.slot) return;
         // The last B2 can be followed by Ahsoka's motion and declined manager checks.
-        if (next.character != support.character and
+        if (!combatDroid(next.character) and !lift_companion and
             !(support.character == 333 and next.character == 191 and followedByManagerChecks(frame, cursor + 1, next, clock, 0))) return;
     } else if (support.kind != p.SYNC_FIRE_ATTACK_SUPPORT or support.value != 3) {
         return;
@@ -517,7 +606,7 @@ fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [
             previous.character == 321 and previous.payload.character_motion.clock == clock and next.slot != support.slot;
         if ((!vindi and !droid) or (next.character != 321 and next.character != 333)) return;
     } else {
-        if (!padmeSupportNoOp(previous, support, clock)) return;
+        if (!padmeSupportNoOp(frame, cursor, clock)) return;
         if (next.character != 199) {
             if ((next.character != 184 and next.character != 181) or
                 !followedByManagerChecks(frame, cursor + 1, next, clock, @intFromBool(next.character == 181))) return;
@@ -529,7 +618,9 @@ fn skipAbsentBlueShadowMotionDecision(op: *const s.Lease, actor: usize, state: [
 
 fn skipHiddenLabAim(op: *const s.Lease, actor: usize, state: [*]const u8) void {
     const frame = s.journal.frame.?;
-    if (frame.level != 73 or !s.valid(actor, 0x1440) or s.read(u16, actor + 0xdc0) != 321) return;
+    if (frame.level != 73 or !s.valid(actor, 0x1440)) return;
+    const character = s.read(u16, actor + 0xdc0);
+    if (!blueShadowDroidMotion(character)) return;
     const obi_wan = s.read(usize, 0xfb4944);
     if (!s.valid(obi_wan, 0x1440) or s.read(u16, obi_wan + 0xdc0) != 181) return;
     const player_one = s.read(usize, 0xfb4940);
@@ -547,8 +638,12 @@ fn skipHiddenLabAim(op: *const s.Lease, actor: usize, state: [*]const u8) void {
             s.early_actor_gates.isSet(index) or s.early_actor_gates.isSet(index + 1)) return;
         const target = s.entities_actor(aim.payload.aim.target_slot, aim.payload.aim.target_generation);
         if (!s.live(op) or target == 0) return;
-        if (target != obi_wan and target != anakin) {
-            // After Vindi's cutscene, the same declined probe can target the inactive Jar Jar.
+        if (character == 333 or character == 337) {
+            const companion: u16 = if (character == 333) 188 else 199;
+            if (anakin == 0 or !s.valid(target, 0x1440) or s.read(u16, target + 0xdc0) != companion or
+                base.value != 0 or base.flags != 0 or base.action != 0 or aim.flags != 0 or aim.action != 0 or
+                base.payload.aim_base.elapsed != 0 or base.payload.aim_base.remaining != 0) return;
+        } else if (target != obi_wan and target != anakin) {
             if (anakin == 0 or !s.valid(target, 0x1440) or s.read(u16, target + 0xdc0) != 199 or
                 base.payload.aim_base.elapsed != 0 or base.payload.aim_base.remaining != 0) return;
         }
@@ -588,6 +683,7 @@ pub fn apply(actor: usize, kind: u32, flags: u16, action: u16, value: c_int, sta
         if (state) |pointer| {
             skipSpellItNoOp(&op, actor, kind, pointer);
             if (kind == p.SYNC_ACTOR_CHARACTER_MOTION) {
+                skipDeniedPadmeBeforeObiWan(&op, actor, s.read(u32, @intFromPtr(pointer)));
                 skipAbsentBlueShadowMotionDecision(&op, actor, pointer);
                 skipHiddenLabAim(&op, actor, pointer);
             }
