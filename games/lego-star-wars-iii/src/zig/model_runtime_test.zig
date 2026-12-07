@@ -60,6 +60,7 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
         80, 81 => 0xa26339a4,
         82, 83, 85...89 => 0xf4bd883d,
         90, 91, 93, 94 => 0x4e94c587,
+        95 => 0xb5709066,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -172,7 +173,7 @@ fn source() void {
 }
 fn consumers(out: *Snapshot) void {
     if (mode == 6) return;
-    if (mode != 2 and mode != 3 and (mode < 75 or mode == 78 or mode >= 80)) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
+    if (mode != 2 and mode != 3 and (mode < 75 or mode == 78 or (mode >= 80 and mode < 95))) _ = request.request_mode_cmp_checkpoint(&saved, &out.mode);
     saved[7] = win.load(u32, provider + 0xb0);
     if (mode != 7) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
     if (mode == 8) _ = request.request_mode_mov_checkpoint(&saved, &out.mode);
@@ -231,7 +232,7 @@ fn run() Snapshot {
             31 => 74,
             73, 74 => 104,
             75 => 7,
-            76, 77, 90...94 => 37,
+            76, 77, 90...96 => 37,
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
@@ -243,7 +244,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...94 => 338,
+            76, 77, 82...96 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -251,7 +252,7 @@ fn run() Snapshot {
             34, 38, 41, 67, 69 => 10,
             44, 58, 60 => 1,
             25, 52, 68, 79 => 92,
-            53, 59, 82...86 => 11,
+            53, 59, 82...86, 95, 96 => 11,
             55, 63, 76, 77, 80, 81, 90...92 => 0,
             29, 75 => 114,
             32 => 13,
@@ -287,7 +288,10 @@ fn run() Snapshot {
         saved[17] = 0xbeeaf3c0;
         saved[19] = 0x3e4771c0;
     }
-    if (mode >= 93) {
+    if (mode == 95 or mode == 96) {
+        saved[17] = 0;
+        saved[19] = 0;
+    } else if (mode >= 93) {
         put(provider + 0xb0, 3);
         saved[17] = 0xbf7c3f74;
         saved[19] = 0xbe2ead78;
@@ -333,7 +337,7 @@ fn run() Snapshot {
             saved[19] = @bitCast(frame.model_inputs[0].input_z);
             put(0xe63e14, 0x3f800000);
         }
-        if (mode >= 93) put(provider + 0xb0, 3);
+        if (mode == 93 or mode == 94) put(provider + 0xb0, 3);
         if (mode == 91 or mode == 94) saved[19] += 1;
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
@@ -354,7 +358,7 @@ fn run() Snapshot {
             18, 27, 54, 63, 76, 90...92 => 1,
             19, 20, 33, 39, 46, 64, 66, 78 => 10,
             65 => 47,
-            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84...86 => 0xffff,
+            24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84...86, 95, 96 => 0xffff,
             28, 30, 31, 32, 35, 37, 58, 60 => 114,
             34, 53 => 29,
             42, 71, 72 => 102,
@@ -782,6 +786,13 @@ pub fn main() void {
     mode = 94;
     const unrelated_landing_recovery = run();
     check(@src(), unrelated_landing_recovery.fault == 20 and unrelated_landing_recovery.failure[7] == 9);
+    mode = 95;
+    const lair_corridor_guard_stop = run();
+    check(@src(), lair_corridor_guard_stop.finish != 0 and lair_corridor_guard_stop.fault == 0);
+    check(@src(), lair_corridor_guard_stop.mode == 1 and win.load(u16, actor + 0x2f4) == 0xffff);
+    mode = 96;
+    const unrelated_corridor_stop = run();
+    check(@src(), unrelated_corridor_stop.fault == 20 and unrelated_corridor_stop.failure[7] == 9);
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);

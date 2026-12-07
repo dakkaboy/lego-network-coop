@@ -194,7 +194,8 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                 ((frame.level == 7 and e.character == 321 and raw.input_mode == 4 and
                     e.context.action == 114 and raw.context.action == 0xffff) or
                     (frame.level == 37 and e.character == 338 and raw.input_mode == 1 and capture.zero(&raw) and
-                        e.context.action == 0 and raw.context.action == 1));
+                        ((e.context.action == 0 and raw.context.action == 1) or
+                            (e.spawn_source.producer == 0xb5709066 and e.context.action == 11 and raw.context.action == 0xffff))));
             const lair_landing_guard_motion = frame.level == 37 and resolved == actor and
                 e.character == 338 and raw.character == 338 and e.spawn_source.producer == 0x4e94c587 and
                 e.input_mode == raw.input_mode and !capture.zero(e) and
