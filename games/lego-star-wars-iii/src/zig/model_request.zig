@@ -195,6 +195,12 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                     e.context.action == 114 and raw.context.action == 0xffff) or
                     (frame.level == 37 and e.character == 338 and raw.input_mode == 1 and capture.zero(&raw) and
                         e.context.action == 0 and raw.context.action == 1));
+            const lair_landing_guard_motion = frame.level == 37 and resolved == actor and
+                e.character == 338 and raw.character == 338 and e.spawn_source.producer == 0x4e94c587 and
+                e.input_mode == 1 and raw.input_mode == 1 and !capture.zero(e) and
+                @as(u32, @bitCast(e.input_x)) == @as(u32, @bitCast(raw.input_x)) and
+                @as(u32, @bitCast(e.input_z)) == @as(u32, @bitCast(raw.input_z)) and
+                e.context.action == 0 and raw.context.action == 1;
             // The same Resolute ambient producer serves different native roster choices.
             const hub_ambient_landing = frame.level == 3 and resolved == actor and e.character == raw.character and
                 e.spawn_source.producer == 0xa26339a4 and e.input_mode == 3 and raw.input_mode == 3 and
@@ -206,7 +212,7 @@ pub export fn request_mode_source_checkpoint(saved: [*]u32, fx: [*]const u8) voi
                         e.context.action == 11 and raw.context.action == 0xffff));
             // These actions take the same path through the model producer. Keep the native action intact.
             if (lab_visible_b1 or lair_visible_guard or (local.context.actor_4c_mask == 1 and
-                (legacy_trooper_motion or hidden_droid_stop or hub_ambient_landing or lair_guard_walk or blueShadowDroidMotion(frame.level, e, &raw) or
+                (legacy_trooper_motion or hidden_droid_stop or lair_landing_guard_motion or hub_ambient_landing or lair_guard_walk or blueShadowDroidMotion(frame.level, e, &raw) or
                     (frame.level == 64 and hiddenEnemyMotionAction(e.context.action) and hiddenEnemyMotionAction(raw.context.action)) or
                     (frame.level == 73 and e.character == 201 and raw.character == 201 and
                         ((vindiHiddenMotionAction(e.context.action) and vindiHiddenMotionAction(raw.context.action)) or

@@ -59,6 +59,7 @@ export fn entities_describe(out: *p.SyncActor, value: usize) void {
     out.spawn_source = .{ .producer = switch (mode) {
         80, 81 => 0xa26339a4,
         82, 83, 85...89 => 0xf4bd883d,
+        90, 91 => 0x4e94c587,
         else => 29,
     }, .serial = 31 };
     out.spawn_position[0] = 3;
@@ -230,7 +231,7 @@ fn run() Snapshot {
             31 => 74,
             73, 74 => 104,
             75 => 7,
-            76, 77 => 37,
+            76, 77, 90...92 => 37,
             36, 38, 51, 52, 55, 56, 57, 63, 70 => 70,
             else => 64,
         };
@@ -242,7 +243,7 @@ fn run() Snapshot {
             73, 74 => 170,
             80 => 194,
             81 => 166,
-            76, 77, 82...89 => 338,
+            76, 77, 82...92 => 338,
             else => 321,
         });
         win.store(u16, actor + 0x2f4, switch (mode) {
@@ -251,7 +252,7 @@ fn run() Snapshot {
             44, 58, 60 => 1,
             25, 52, 68, 79 => 92,
             53, 59, 82...86 => 11,
-            55, 63, 76, 77, 80, 81 => 0,
+            55, 63, 76, 77, 80, 81, 90...92 => 0,
             29, 75 => 114,
             32 => 13,
             40, 64, 65, 71, 72 => 102,
@@ -285,6 +286,10 @@ fn run() Snapshot {
     if (mode == 89) {
         saved[17] = 0xbeeaf3c0;
         saved[19] = 0x3e4771c0;
+    }
+    if (mode >= 90) {
+        saved[17] = 0x3dd7ba00;
+        saved[19] = 0x3d2da600;
     }
     enter(&b);
     source();
@@ -324,6 +329,7 @@ fn run() Snapshot {
             saved[19] = @bitCast(frame.model_inputs[0].input_z);
             put(0xe63e14, 0x3f800000);
         }
+        if (mode == 91) saved[19] += 1;
         win.store(u16, actor + 0x76, 5);
         put(actor + 0xcf4, 0x3f000000);
         win.store(u8, model_object + 0x42, 1);
@@ -340,7 +346,7 @@ fn run() Snapshot {
         if (mode == 15) put(0xfb4b6c, 44);
         if (mode == 16) frame.model_input_count = 0;
         if (mode >= 18) win.store(u16, actor + 0x2f4, switch (mode) {
-            18, 27, 54, 63, 76 => 1,
+            18, 27, 54, 63, 76, 90...92 => 1,
             19, 20, 33, 39, 46, 64, 66, 78 => 10,
             65 => 47,
             24, 25, 29, 40, 41, 47...50, 52, 55, 61, 62, 75, 80...82, 84...86 => 0xffff,
@@ -754,6 +760,15 @@ pub fn main() void {
     check(@src(), lair_guard_walk_started_on_guest.mode == 1 and win.load(u16, actor + 0x2f4) == 11);
     check(@src(), @as(u32, @bitCast(lair_guard_walk_started_on_guest.input.input_x)) == 0xbeeaf3c0 and
         @as(u32, @bitCast(lair_guard_walk_started_on_guest.input.input_z)) == 0x3e4771c0);
+    mode = 90;
+    const lair_landing_guard = run();
+    check(@src(), lair_landing_guard.finish != 0 and lair_landing_guard.fault == 0);
+    check(@src(), lair_landing_guard.mode == 1 and win.load(u16, actor + 0x2f4) == 1);
+    for (91..93) |variant| {
+        mode = @intCast(variant);
+        const unrelated_landing_input = run();
+        check(@src(), unrelated_landing_input.fault == 20 and unrelated_landing_input.failure[7] == 9);
+    }
     droidModelInputOrder(16, 344);
     droidModelInputOrder(29, 333);
     droidModelInputOrder(70, 333);
