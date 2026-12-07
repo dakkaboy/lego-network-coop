@@ -321,6 +321,139 @@ pub export fn combat_observer_frame_queued(epoch: u32, sequence: u32) void {
 pub export fn combat_observer_removal_ready() void {
     _ = @atomicRmw(i32, &clonewars_combat_observer_installed, .Or, 4, .seq_cst);
 }
+const CorridorPair = extern struct {
+    committed: u32,
+    id: u32,
+    sequence: u32,
+    clock: u32,
+    participants: [2][8]u32,
+};
+const CorridorPairCall = *const fn (usize, usize) callconv(.c) void;
+var corridor_pair_original: CorridorPairCall = undefined;
+pub export var clonewars_corridor_pair_count: u32 = 0;
+pub export var clonewars_corridor_pairs: [4096]CorridorPair = std.mem.zeroes([4096]CorridorPair);
+pub export var clonewars_corridor_contact_count: u32 = 0;
+pub export var clonewars_corridor_contacts: [4096][16]u32 = @splat(@splat(0));
+export var corridor_contact_resume: usize = 0;
+export var corridor_contact_candidate_resume: usize = 0;
+extern fn corridor_contact_tap() void;
+extern fn corridor_contact_candidate_tap() void;
+extern fn corridor_dispatch_tap() void;
+export var corridor_dispatch_resume: usize = 0;
+extern fn corridor_pair_gate_tap() void;
+export var corridor_pair_gate_resume: usize = 0;
+pub export var clonewars_corridor_pair_gate_count: u32 = 0;
+pub export var clonewars_corridor_pair_gates: [4096][8]u32 = @splat(@splat(0));
+
+export fn record_corridor_pair_gate(first: usize, second: usize, handled: u32) void {
+    if (obs.word(0xfb8438) != 71) return;
+    const first_action = win.load(u16, first + 0x2f4);
+    const second_action = win.load(u16, second + 0x2f4);
+    if (first_action != 114 and second_action != 114 and first_action != 27 and second_action != 27) return;
+    const pool = obs.word(0xfb2f60);
+    if (first < pool or second < pool) return;
+    const id = obs.increment(&clonewars_corridor_pair_gate_count);
+    const entry = &clonewars_corridor_pair_gates[(id -% 1) % clonewars_corridor_pair_gates.len];
+    @atomicStore(u32, &entry[0], 0, .release);
+    entry[1..].* = .{ obs.word(0xfb4b6c), @intCast((first - pool) / 0x1440), @intCast((second - pool) / 0x1440), first_action, second_action, handled, id };
+    @atomicStore(u32, &entry[0], id, .release);
+}
+const CorridorSnapshot = extern struct {
+    committed: u32,
+    id: u32,
+    clock: u32,
+    slot: u32,
+    input: [33]u32,
+};
+pub export var clonewars_corridor_snapshot_count: u32 = 0;
+pub export const clonewars_corridor_dispatch_link_trace: u32 = 1;
+pub export var clonewars_corridor_snapshots: [16384]CorridorSnapshot = @splat(std.mem.zeroes(CorridorSnapshot));
+
+export fn record_corridor_dispatch(stack: usize) void {
+    if (obs.word(0xfb8438) != 71) return;
+    const clock = obs.word(0xfb4b6c);
+    const pool = obs.word(0xfb2f60);
+    const count = obs.word(0xfb2e3c);
+    const admitted = win.load(u32, stack + 0x28);
+    if (count > 256 or admitted > 64 or !win.accessible(pool, count * 0x1440, false)) return;
+    const actors: [*]const u32 = @ptrFromInt(stack + 0x4c);
+    for (0..count) |slot| {
+        const actor = pool + slot * 0x1440;
+        const character = win.load(u16, actor + 0xdc0);
+        const action = win.load(u16, actor + 0x2f4);
+        if (character != 321 and action != 114) continue;
+        var captured = std.mem.zeroes(CorridorSnapshot);
+        captured.id = obs.increment(&clonewars_corridor_snapshot_count);
+        captured.clock = clock;
+        captured.slot = @intCast(slot);
+        captured.input[0..4].* = .{ character, action, win.load(u8, actor + 0xdde), win.load(u8, actor + 0x55) };
+        const offsets = [_]usize{ 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x3c, 0x40, 0x44, 0x50, 0xc78, 0xc80, 0xc98, 0xca0, 0x1088, 0x108c, 0x80, 0x84 };
+        for (offsets, captured.input[4..22]) |offset, *output| output.* = win.load(u32, actor + offset);
+        captured.input[22] = win.load(u8, actor + 0x57);
+        const excluded = win.load(u32, actor + 0x7c) -% pool;
+        captured.input[23] = if (excluded % 0x1440 == 0 and excluded / 0x1440 < count) excluded / 0x1440 else std.math.maxInt(u32);
+        captured.input[24] = @intCast(std.mem.indexOfScalar(u32, actors[0..admitted], actor) orelse std.math.maxInt(u32));
+        captured.input[25] = admitted;
+        captured.input[26] = win.load(u32, actor + 0xc8c);
+        captured.input[27] = win.load(u32, actor + 0x8d8);
+        captured.input[28] = win.load(u8, actor + 0x2f1) | (@as(u32, win.load(u8, actor + 0x2f7)) << 8);
+        captured.input[29] = win.load(u8, actor + 0x2f8);
+        const linked = win.load(u32, actor + 0x2bc);
+        const link_offset = linked -% pool;
+        captured.input[30] = if (link_offset % 0x1440 == 0 and link_offset / 0x1440 < count) link_offset / 0x1440 else std.math.maxInt(u32);
+        if (captured.input[30] != std.math.maxInt(u32)) {
+            captured.input[31] = win.load(u16, linked + 0x2f4);
+            captured.input[32] = win.load(u32, linked + 0x8d8);
+        }
+        obs.publish(&clonewars_corridor_snapshots[(captured.id -% 1) % clonewars_corridor_snapshots.len], &captured);
+    }
+}
+
+fn recordCorridorPair(first: usize, second: usize) void {
+    if (obs.word(0xfb8438) != 71 or !win.accessible(first, 0x1440, false) or !win.accessible(second, 0x1440, false)) return;
+    if (win.load(u16, first + 0x2f4) != 114 and win.load(u16, second + 0x2f4) != 114 and
+        win.load(u16, first + 0xdc0) != 321 and win.load(u16, second + 0xdc0) != 321) return;
+    var record = std.mem.zeroes(CorridorPair);
+    record.id = obs.increment(&clonewars_corridor_pair_count);
+    record.sequence = game_sync_sequence();
+    record.clock = obs.word(0xfb4b6c);
+    const pool = obs.word(0xfb2f60);
+    const count = obs.word(0xfb2e3c);
+    for ([_]usize{ first, second }, &record.participants) |actor, *participant| {
+        const offset = actor -% pool;
+        participant.* = .{
+            if (pool != 0 and offset % 0x1440 == 0 and offset / 0x1440 < count) offset / 0x1440 else std.math.maxInt(u32),
+            win.load(u16, actor + 0xdc0),
+            win.load(u16, actor + 0x2f4),
+            win.load(u32, actor + 0xca0),
+            win.load(u8, actor + 0x55),
+            win.load(u32, actor + 0x24),
+            win.load(u32, actor + 0x28),
+            win.load(u32, actor + 0x2c),
+        };
+    }
+    obs.publish(&clonewars_corridor_pairs[(record.id -% 1) % clonewars_corridor_pairs.len], &record);
+}
+
+fn corridorPairHook(first: usize, second: usize) callconv(.c) void {
+    var machine: Machine = undefined;
+    machine.capture();
+    recordCorridorPair(first, second);
+    machine.restore();
+    corridor_pair_original(first, second);
+}
+
+fn installCorridorPairTrace() void {
+    var setting: [2]u8 = undefined;
+    if (GetEnvironmentVariableA("CLONEWARS_CORRIDOR_PAIR_TRACE", &setting, setting.len) != 1 or setting[0] != '1') return;
+    const bridge = obs.install(0x96c5a0, "\x55\x8b\xec\x83\xe4\xf0", @intFromPtr(&corridorPairHook)) orelse return;
+    corridor_pair_original = @ptrFromInt(bridge);
+    corridor_contact_resume = obs.install(0x8856f1, "\x8b\x86\x90\x10\x00\x00", @intFromPtr(&corridor_contact_tap)) orelse return;
+    corridor_contact_candidate_resume = obs.install(0x885549, "\x8b\x5f\x28\xf6\xc3\x01", @intFromPtr(&corridor_contact_candidate_tap)) orelse return;
+    corridor_dispatch_resume = obs.install(0x96d577, "\x68\xa0\xc5\x96\x00", @intFromPtr(&corridor_dispatch_tap)) orelse return;
+    corridor_pair_gate_resume = obs.install(0x96c5d0, "\x83\xc4\x08\x85\xc0", @intFromPtr(&corridor_pair_gate_tap)) orelse return;
+}
+
 fn installArenaContact() void {
     var setting: [2]u8 = undefined;
     if (GetEnvironmentVariableA("CLONEWARS_ARENA_CONTACT_TRACE", &setting, setting.len) != 1 or setting[0] != '1') return;
@@ -403,6 +536,7 @@ pub export fn combat_observer_install() c_int {
         return 0;
     }
     installArenaContact();
+    installCorridorPairTrace();
     _ = @atomicRmw(i32, &clonewars_combat_observer_installed, .Or, 3, .seq_cst);
     @atomicStore(i32, &clonewars_global_observer_installed, 1, .seq_cst);
     @atomicStore(i32, &install_state, 1, .seq_cst);
@@ -428,4 +562,131 @@ pub export fn combat_hit_bridge_attach(token_value: ?*const Token, interposer: u
 }
 comptime {
     _ = @import("arena_contact_bridge.zig");
+    asm (
+        \\.text
+        \\.globl _corridor_pair_gate_tap
+        \\_corridor_pair_gate_tap:
+        \\    pushfl
+        \\    pushal
+        \\    movl %esp,%eax
+        \\    subl $544,%esp
+        \\    andl $-16,%esp
+        \\    movl %eax,512(%esp)
+        \\    fxsave (%esp)
+        \\    fninit
+        \\    movl $0x1f80,516(%esp)
+        \\    ldmxcsr 516(%esp)
+        \\    cld
+        \\    subl $4,%esp
+        \\    pushl 28(%eax)
+        \\    pushl 0(%eax)
+        \\    pushl 4(%eax)
+        \\    call _record_corridor_pair_gate
+        \\    addl $16,%esp
+        \\    fxrstor (%esp)
+        \\    movl 512(%esp),%esp
+        \\    popal
+        \\    popfl
+        \\    jmp *_corridor_pair_gate_resume
+    );
+    asm (
+        \\.text
+        \\.globl _corridor_dispatch_tap
+        \\_corridor_dispatch_tap:
+        \\    pushfl
+        \\    pushal
+        \\    movl %esp,%eax
+        \\    subl $544,%esp
+        \\    andl $-16,%esp
+        \\    movl %eax,512(%esp)
+        \\    fxsave (%esp)
+        \\    fninit
+        \\    movl $0x1f80,516(%esp)
+        \\    ldmxcsr 516(%esp)
+        \\    cld
+        \\    leal 36(%eax),%edx
+        \\    subl $12,%esp
+        \\    pushl %edx
+        \\    call _record_corridor_dispatch
+        \\    addl $16,%esp
+        \\    fxrstor (%esp)
+        \\    movl 512(%esp),%esp
+        \\    popal
+        \\    popfl
+        \\    jmp *_corridor_dispatch_resume
+    );
+    asm (
+        \\.text
+        \\.globl _corridor_contact_tap
+        \\.globl _corridor_contact_candidate_tap
+        \\_corridor_contact_tap:
+        \\    pushl $1
+        \\    jmp 4f
+        \\_corridor_contact_candidate_tap:
+        \\    pushl $0
+        \\4:
+        \\    pushfl
+        \\    testb $1,0x28(%edi)
+        \\    je 1f
+        \\    cmpl $71,0xfb8438
+        \\    jne 2f
+        \\    cmpw $321,0xdc0(%esi)
+        \\    jne 1f
+        \\    jmp 3f
+        \\2:  cmpl $73,0xfb8438
+        \\    jne 1f
+        \\    cmpw $201,0xdc0(%esi)
+        \\    jne 1f
+        \\3:
+        \\    pushl %eax
+        \\    pushl %edx
+        \\    movl _clonewars_corridor_contact_count,%edx
+        \\    andl $4095,%edx
+        \\    shll $6,%edx
+        \\    movl $0,_clonewars_corridor_contacts(%edx)
+        \\    movl 0xfb4b6c,%eax
+        \\    movl %eax,_clonewars_corridor_contacts+4(%edx)
+        \\    movl %esi,%eax
+        \\    subl 0xfb2f60,%eax
+        \\    movl %eax,_clonewars_corridor_contacts+8(%edx)
+        \\    movl %ecx,_clonewars_corridor_contacts+12(%edx)
+        \\    movl 0x28(%edi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+16(%edx)
+        \\    movl 0x2c(%edi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+20(%edx)
+        \\    movl 0x34(%edi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+24(%edx)
+        \\    movl 0x8(%edi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+28(%edx)
+        \\    movl 0xca0(%esi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+32(%edx)
+        \\    movl 0xc80(%esi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+36(%edx)
+        \\    movl 0xce4(%esi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+40(%edx)
+        \\    movl 0xd3c(%esi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+44(%edx)
+        \\    movzwl 0x2f4(%esi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+48(%edx)
+        \\    movl 12(%esp),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+52(%edx)
+        \\    movl (%edi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+56(%edx)
+        \\    movl 0x1090(%esi),%eax
+        \\    movl %eax,_clonewars_corridor_contacts+60(%edx)
+        \\    movl _clonewars_corridor_contact_count,%eax
+        \\    incl %eax
+        \\    movl %eax,_clonewars_corridor_contacts(%edx)
+        \\    movl %eax,_clonewars_corridor_contact_count
+        \\    popl %edx
+        \\    popl %eax
+        \\1:  cmpl $0,4(%esp)
+        \\    je 5f
+        \\    popfl
+        \\    leal 4(%esp),%esp
+        \\    jmp *_corridor_contact_resume
+        \\5:  popfl
+        \\    leal 4(%esp),%esp
+        \\    jmp *_corridor_contact_candidate_resume
+    );
 }
