@@ -136,7 +136,7 @@ pub fn procedure(window: usize, message: u32, wp: usize, lp: isize) callconv(.wi
     s.network_window_update();
     if (handled != 0) return @intFromBool(message == 0x20);
     if (s.background_capture and message == 0x100 and @as(usize, @bitCast(lp)) & (@as(usize, 1) << 30) == 0) {
-        const scan: u8 = switch (wp) { 0x08 => 0x0e, 0x0d => 0x1c, 0x26 => 0xc8, 0x28 => 0xd0, else => 0 };
+        const scan: u8 = switch (wp) { 0x08 => 0x0e, 0x0d => 0x1c, 0x25 => 0xcb, 0x26 => 0xc8, 0x27 => 0xcd, 0x28 => 0xd0, else => 0 };
         if (scan != 0 and @import("camera_install.zig").queueBackgroundKey(scan)) return 0;
     }
     return api.CallWindowProcW(s.previous_proc, window, message, wp, lp);
