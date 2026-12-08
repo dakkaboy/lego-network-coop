@@ -2166,6 +2166,18 @@ const HandoffFixture = struct {
     }
 };
 
+fn hubSpawnDelay() void {
+    frame.level = 3;
+    begin(true);
+    check(@src(), state.hubSpawnDelay(0) == 0 and finish());
+    begin(false);
+    check(@src(), state.hubSpawnDelay(0x3d7c788c) == 0 and finish());
+    next(true);
+    check(@src(), state.hubSpawnDelay(0x3d7c788c) == 0x3d7c788c and finish());
+    begin(false);
+    check(@src(), state.hubSpawnDelay(0) == 0x3d7c788c and finish());
+}
+
 fn hubHandoff() void {
     frame.level = 3;
     begin(true);
@@ -2200,7 +2212,7 @@ pub fn main(init: std.process.Init) !void {
     f.open();
     defer f.close();
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    const groups = [_]*const fn () void{ decisions, tracks, rts, packs, gizmos, elapsed, zilloThrowSeed, hubHandoff };
+    const groups = [_]*const fn () void{ decisions, tracks, rts, packs, gizmos, elapsed, zilloThrowSeed, hubHandoff, hubSpawnDelay };
     if (args.len > 1) {
         const selected = try std.fmt.parseInt(u32, args[1], 10);
         check(@src(), selected < groups.len);

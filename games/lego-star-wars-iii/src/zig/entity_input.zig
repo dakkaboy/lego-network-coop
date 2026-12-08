@@ -5,6 +5,7 @@ var installed = false;
 extern fn entity_create_hook() usize;
 extern fn entity_create_placement_thunk() void;
 extern fn entity_roster_thunk() void;
+extern fn entity_hub_delay_thunk() void;
 extern fn entity_hub_thunk() void;
 fn callBytes(site: usize, target: usize) [5]u8 {
     const relative: u32 = @truncate(target -% site -% 5);
@@ -25,6 +26,7 @@ pub export fn entities_install() c_int {
         .{ .address = 0x8afcbe, .expected = &roster_second, .target = @intFromPtr(&entity_roster_thunk), .opcode = 0xe8 },
         .{ .address = 0x4eed96, .expected = &hub, .target = @intFromPtr(&entity_hub_thunk), .opcode = 0xe8 },
     } ++ if (@hasDecl(@import("root"), "native_title")) [_]hooks.Patch{
+        .{ .address = 0x4ff7f1, .expected = "\x8b\x0d\x3c\x2e\xfb\x00", .target = @intFromPtr(&entity_hub_delay_thunk), .opcode = 0xe8 },
         .{ .address = 0x4efed4, .expected = &first_select, .target = @intFromPtr(&@import("entity_spawn.zig").hubResourceCharacter), .opcode = 0xe8 },
         .{ .address = 0x4f1030, .expected = &next_select, .target = @intFromPtr(&@import("entity_spawn.zig").hubResourceCharacter), .opcode = 0xe8 },
         .{ .address = 0x4f0f6c, .expected = &ready_select, .target = @intFromPtr(&@import("entity_spawn.zig").hubResourceCharacter), .opcode = 0xe8 },

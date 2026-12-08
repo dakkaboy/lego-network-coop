@@ -111,6 +111,11 @@ pub export fn native_tick_decision(at: u32, local: u32) u32 {
 }
 pub const decision = native_tick_decision;
 
+pub fn hubSpawnDelay(local: u32) u32 {
+    if (!ready() or frame.?.level != 3) return local;
+    return decision(site.HUB_SPAWN_DELAY, local);
+}
+
 pub fn hubHandoffReady(character: i32, local: u8) u8 {
     if (!ready() or frame.?.level != 3) return local;
     const at = site.HUB_HANDOFF_READY;

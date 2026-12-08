@@ -13,6 +13,18 @@ comptime {
         \\    popal
         \\    popfl
         \\    ret
+        \\.globl _entity_hub_delay_thunk
+        \\_entity_hub_delay_thunk:
+        \\pushfl
+        \\pushal
+        \\pushl %esi
+        \\cld
+        \\call _entity_sync_hub_spawn_delay
+        \\addl $4,%esp
+        \\popal
+        \\popfl
+        \\movl 0xfb2e3c,%ecx
+        \\ret
         \\.globl _entity_hub_thunk
         \\_entity_hub_thunk:
         \\pushfl

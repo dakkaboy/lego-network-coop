@@ -9,6 +9,18 @@ extern fn native_hub_source_resolve(usize, usize, *const [12]u32, *s.Hub, *u32) 
 extern fn game_sync_preload_hub_choice(u32, u32, u32) u32;
 extern fn game_sync_preload_level() c_int;
 
+pub export fn entity_sync_hub_spawn_delay(manager: usize) void {
+    if (comptime @hasDecl(@import("root"), "native_title")) {
+        var machine: Machine = undefined;
+        machine.capture();
+        defer machine.restore();
+        const delay = manager + 0x6a4;
+        const local = read(u32, delay);
+        const remote = @import("tick_state.zig").hubSpawnDelay(local);
+        if (remote != local) s.win.store(u32, delay, remote);
+    }
+}
+
 pub fn hubResourceCharacter(record: usize, manager: usize) callconv(.{ .x86_thiscall = .{} }) i16 {
     const Select = *const fn (usize, usize) callconv(.{ .x86_thiscall = .{} }) i16;
     const select: Select = @ptrFromInt(0x492c90);

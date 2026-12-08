@@ -6,7 +6,7 @@ comptime {
 }
 pub fn main() void {
     sdkSpawnWire();
-    check(@src(), @sizeOf(usize) == 4 and p.SYNC_LAYOUT_VERSION == 55 and p.SYNC_WIRE_VERSION == 250);
+    check(@src(), @sizeOf(usize) == 4 and p.SYNC_LAYOUT_VERSION == 55 and p.SYNC_WIRE_VERSION == 251);
     const free_play = p.freePlayEntry(181, 184).?;
     const party = p.freePlayParty(free_play).?;
     check(@src(), p.transitionEntryValid(free_play) and party[0] == 181 and party[1] == 184);
