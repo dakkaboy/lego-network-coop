@@ -532,6 +532,24 @@ pub fn main() void {
     bytes(counted, &.{ 7, '#', '1', '2', '5', '3', 0 });
     check(@src(), level.source(body, &support_key) and std.mem.eql(u32, &canister_key, &support_key));
     check(@src(), level.resolve(canister_key[0], canister_key[1]) == body);
+    bytes(filename, "CWHub_temp.led\x00");
+    bytes(body_name, "Build_Small_025\x00");
+    win.store(u8, body + 0x19, 0x46);
+    bytes(counted, "\x07#1624\x00");
+    check(@src(), level.source(body, &support_key));
+    const bridge_key = support_key;
+    bytes(counted, "\x06#697\x00");
+    win.store(f32, receiver + 0x78, 41.9);
+    check(@src(), level.resolve(bridge_key[0], bridge_key[1]) == body);
+    bytes(body_name, "Build_Small_026\x00");
+    check(@src(), level.source(body, &support_key) and !std.mem.eql(u32, &bridge_key, &support_key));
+    bytes(body_name, "HubCrate2\x00");
+    level.captureLairPlacements(3);
+    check(@src(), level.source(body, &support_key));
+    const bridge_crate_key = support_key;
+    win.store(f32, receiver + 0x78, 47.8);
+    bytes(counted, "\x07#1537\x00");
+    check(@src(), level.resolve(bridge_crate_key[0], bridge_crate_key[1]) == body);
 
     bytes(filename, "LairOfGrievous_A_temp.led\x00");
     bytes(body_name, "Shrub3\x00");

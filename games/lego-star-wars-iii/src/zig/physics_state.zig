@@ -200,8 +200,8 @@ pub export fn physics_world_input(choice: ?*p.SyncPhysicsChoice, token: ?*const 
 pub fn skipResoluteHologramStep(choice: *const p.SyncPhysicsChoice, token: *const Token) bool {
     if (host or failed or !live() or frame.?.level != 3 or !equal(token, &lease.cohort) or
         choice.kind != p.SYNC_PHYSICS_SPELLIT_STEP or !validation.valid(choice)) return false;
-    for (frame.?.physics_choices[0..frame.?.physics_choice_count]) |entry| {
-        if (entry.kind == choice.kind and entry.payload.spellit_step.clock == choice.payload.spellit_step.clock) return false;
+    for (frame.?.physics_choices[0..frame.?.physics_choice_count]) |*entry| {
+        if (validation.sameSource(entry, choice)) return false;
     }
     return true;
 }

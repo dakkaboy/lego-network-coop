@@ -320,6 +320,7 @@ fn run() Snapshot {
     input.payload.world.value = 19;
     input.payload.world.gizmo_class = 0x1234;
     input.payload.world.source_name[0] = 99;
+    if (mode == 37) frame.level = 3;
     check(@src(), s.physics_input_begin(frame, 1) != 0);
     if (mode < 10) {
         if (mode == 1) input.payload.world.gizmo_class = 0;
@@ -410,6 +411,10 @@ fn run() Snapshot {
                 input.payload.spellit_step.game_seed = 91;
                 input.payload.spellit_step.delta = 0.03;
                 input.payload.spellit_step.timer = 13;
+                var hologram = input;
+                hologram.payload.spellit_step.gizmo_ordinal += 1;
+                check(@src(), s.skipResoluteHologramStep(&hologram, &current.cohort));
+                check(@src(), !s.skipResoluteHologramStep(&input, &current.cohort));
             },
             5 => {
                 input.payload.spellit_pose.position[0] = 19;

@@ -43,7 +43,7 @@ fn named(read: *Reader, address: usize, expected: []const u8) bool {
 pub fn captureLairPlacements(level: i32) void {
     placement_scene = 0;
     placement_count = 0;
-    if (level != 34 and level != 36) return;
+    if (level != 3 and level != 34 and level != 36) return;
     var read = Reader.init();
     const ctx = context(&read) orelse return;
     var previous = ctx.scene + 0x10;
@@ -56,7 +56,7 @@ pub fn captureLairPlacements(level: i32) void {
             var owner_class: u32 = 0;
             if (read.imageClass(body, &body_class) and body_class == 0x869eac and win.load(u8, body + 0x19) == 0x46 and
                 read.imageClass(current, &owner_class) and owner_class == 0x820f64 and
-                (level == 34 or named(&read, win.load(usize, body + 0x1c), "boxofgrapples")))
+                (level == 34 or named(&read, win.load(usize, body + 0x1c), if (level == 3) "HubCrate2" else "boxofgrapples")))
             {
                 const position = win.load([3]f32, current + 0x70);
                 if (@import("validation.zig").finite(position)) {
@@ -151,6 +151,7 @@ fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     const lair_placement_candidate = body_class == 0x869eac and owner_class == 0x820f64 and
         win.load(u8, body + 0x19) == 0x46 and win.load(u8, name + 1) == '#';
     const lair_a = lair_placement_candidate and named(read, filename, "LairOfGrievous_A_temp.led");
+    const hub_crate = lair_placement_candidate and shape_class == 0x8695d4 and named(read, filename, "CWHub_temp.led") and named(read, label, "HubCrate2");
     const lair_c = lair_placement_candidate and shape_class == 0x8697ec and
         named(read, filename, "LairOfGrievous_C_temp.led") and named(read, label, "boxofgrapples");
     var hash: Hash = .{};
@@ -161,15 +162,15 @@ fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
     if (!@import("support_shape.zig").geometry(read, &hash, win.load(usize, body + 0x24), shape_class)) return false;
     hash.number(owner_class);
     if (!text(read, &hash, ctx.world + 0x81) or !text(read, &hash, filename) or !text(read, &hash, win.load(usize, entry + 0x40))) return false;
-    if (corridor_box or lab_canister or shiny_crate or lair_a or lair_c) {
+    if (corridor_box or lab_canister or shiny_crate or lair_a or lair_c or hub_crate) {
         for (2..stored - 1) |i| if (!std.ascii.isDigit(win.load(u8, name + i))) return false;
         // The scene placement distinguishes repeated props whose generated names differ between peers.
-        if (lair_a or lair_c) {
+        if (lair_a or lair_c or hub_crate) {
             if (placement_scene != ctx.scene) return false;
             const base = for (placements[0..placement_count]) |placement| {
                 if (placement.body == body and placement.owner == owner) break placement.position;
             } else return false;
-            hash.bytes(if (lair_a) "lair-a-start-position" else "lair-c-start-position");
+            hash.bytes(if (hub_crate) "hub-crate-start-position" else if (lair_a) "lair-a-start-position" else "lair-c-start-position");
             for (base) |value| hash.number(if (value == 0) 0 else @as(u32, @bitCast(value)));
         } else {
             const placement = win.load([16]f32, owner + 0x40);
@@ -177,7 +178,19 @@ fn key(read: *Reader, ctx: Context, body: usize, output: *Identity) bool {
             hash.bytes(if (lab_canister) "blue-shadow-lab-canister" else if (corridor_box) "blue-shadow-corridor-box" else "scene-shiny-crate");
             for (placement) |value| hash.number(if (value == 0) 0 else @as(u32, @bitCast(value)));
         }
-    } else if (kind == 0x40 and !text(read, &hash, name + 1)) return false;
+    } else if (kind == 0x40) {
+        const prefix = "Build_Small_";
+        const bridge_piece = body_class == 0x869eac and shape_class == 0x8695d4 and owner_class == 0x820f64 and
+            win.load(u8, body + 0x19) == 0x46 and win.load(u8, name + 1) == '#' and
+            read.nameLength(label) == prefix.len + 4 and std.mem.eql(u8, &win.load([prefix.len]u8, label), prefix) and
+            named(read, filename, "CWHub_temp.led");
+        if (bridge_piece) {
+            for (win.load([3]u8, label + prefix.len)) |digit| if (!std.ascii.isDigit(digit)) return false;
+            for (2..stored - 1) |i| if (!std.ascii.isDigit(win.load(u8, name + i))) return false;
+            // These moving pieces have unique authored labels and process-local owner numbers.
+            hash.bytes("bridge-hatch-piece");
+        } else if (!text(read, &hash, name + 1)) return false;
+    }
     if (!text(read, &hash, label)) return false;
     if (read.nameLength(name + 1) != @as(u32, stored) - 1) return false;
     const legacy = hash.words[0..2].*;
