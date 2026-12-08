@@ -17,6 +17,32 @@ fn updateMissionMap(map: usize) callconv(.{ .x86_thiscall = .{} }) void {
     const native: *const fn (usize) callconv(.{ .x86_thiscall = .{} }) void = @ptrFromInt(0x4e1430);
     native(map);
 }
+var roster_session: u32 = 0;
+var roster_epoch: u32 = 0;
+var roster_sequence: u32 = 0;
+var roster_map: usize = 0;
+pub export var clonewars_roster_updates: [4]u32 = @splat(0);
+
+fn updateRoster(map: usize) callconv(.{ .x86_thiscall = .{} }) void {
+    const native: *const fn (usize) callconv(.{ .x86_thiscall = .{} }) void = @ptrFromInt(0x4a5800);
+    if (api.lan_status() == 3 and api.game_current_level() == 3 and s.load(u32, map + 0xb8) == 1) {
+        clonewars_roster_updates[0] +%= 1;
+        if (!s.live()) {
+            clonewars_roster_updates[1] +%= 1;
+            return;
+        }
+        if (roster_map == map and roster_session == s.core.session and roster_epoch == s.working.epoch and roster_sequence == s.working.sequence) {
+            clonewars_roster_updates[2] +%= 1;
+            return;
+        }
+        roster_map = map;
+        roster_session = s.core.session;
+        roster_epoch = s.working.epoch;
+        roster_sequence = s.working.sequence;
+        clonewars_roster_updates[3] +%= 1;
+    }
+    native(map);
+}
 fn keepMissionMapActorActive(actor: usize) callconv(.{ .x86_thiscall = .{} }) u8 {
     // The local map can close a frame before the other client. Keep its rendering
     // state from changing which players participate in the hub's collision queries.
@@ -27,12 +53,12 @@ fn keepMissionMapActorActive(actor: usize) callconv(.{ .x86_thiscall = .{} }) u8
 fn base() bool {
     if (s.base_install_state != 0) return s.base_install_state > 0;
     s.base_install_state = -1;
-    const sites = [_]usize{ 0x889fa0, 0x8889ba, 0x58f4c6, 0x58f5e7, 0x5e2a15, 0x634a95, 0x755347, 0x9c53fd, 0x9c33bf, 0x9c53f7, 0x7adc6e, 0x84a06d, 0x4e1a99, 0x4e9ac6 };
-    const originals = [_]usize{ 0x889640, 0x887ac0, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x9ab020, 0x9ab020, 0x8b0f90, 0x8a4780, 0x7b8630, 0x4e1430, 0x7e5b40 };
+    const sites = [_]usize{ 0x889fa0, 0x8889ba, 0x58f4c6, 0x58f5e7, 0x5e2a15, 0x634a95, 0x755347, 0x9c53fd, 0x9c33bf, 0x9c53f7, 0x7adc6e, 0x84a06d, 0x4e1a99, 0x4e9ac6, 0x4e1477 };
+    const originals = [_]usize{ 0x889640, 0x887ac0, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x9ab020, 0x9ab020, 0x8b0f90, 0x8a4780, 0x7b8630, 0x4e1430, 0x7e5b40, 0x4a5800 };
     const refresh = @intFromPtr(&@import("sync_input.zig").refresh);
     const prep = @import("sync_prep.zig");
     const dispatch = @import("sync_dispatch.zig");
-    const targets = [_]usize{ @intFromPtr(&dispatch.tick), @intFromPtr(&dispatch.world), refresh, refresh, refresh, refresh, refresh, @intFromPtr(&prep.normal), @intFromPtr(&prep.prepareAlternate), @intFromPtr(&sync_actor_ai_normal_hook), @intFromPtr(&pause), @intFromPtr(&api.game_native_scene_entry), @intFromPtr(&updateMissionMap), @intFromPtr(&keepMissionMapActorActive) };
+    const targets = [_]usize{ @intFromPtr(&dispatch.tick), @intFromPtr(&dispatch.world), refresh, refresh, refresh, refresh, refresh, @intFromPtr(&prep.normal), @intFromPtr(&prep.prepareAlternate), @intFromPtr(&sync_actor_ai_normal_hook), @intFromPtr(&pause), @intFromPtr(&api.game_native_scene_entry), @intFromPtr(&updateMissionMap), @intFromPtr(&keepMissionMapActorActive), @intFromPtr(&updateRoster) };
     var expected: [sites.len][5]u8 = undefined;
     var patches: [sites.len]hooks.Patch = undefined;
     for (sites, originals, targets, &expected, &patches) |at, original, target, *bytes, *patch| {
