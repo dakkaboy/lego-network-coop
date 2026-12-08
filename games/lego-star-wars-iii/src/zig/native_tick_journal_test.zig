@@ -839,7 +839,7 @@ fn globalPacks(scene: PackScene) void {
 extern fn native_pack_pose_query_input() void;
 extern fn native_pack_pose_commit_input() void;
 
-fn damageCellBranch(site: usize, destination: usize, opcode: u8) void {
+fn patchBranch(site: usize, destination: usize, opcode: u8) void {
     var bytes: [5]u8 = undefined;
     bytes[0] = opcode;
     std.mem.writeInt(u32, bytes[1..], @truncate(destination -% site -% bytes.len), .little);
@@ -850,12 +850,12 @@ fn damageCell(scene: PackScene) void {
     // Drive the two real bridges at the exact native return addresses. Cell 0
     // and cell 1 represent the two sides of the grid boundary at X = .5.
     f.patch(0x433950, "\x56\x8b\x74\x24\x08\x8b\x4c\x24\x0c\x6a\x00\x6a\x00\x8d\x46\x20\x50\xeb\x09");
-    damageCellBranch(0x43396c, @intFromPtr(&native_pack_pose_query_input), 0xe8);
+    patchBranch(0x43396c, @intFromPtr(&native_pack_pose_query_input), 0xe8);
     f.patch(0x433971, "\x50\x89\xf1\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90");
-    damageCellBranch(0x433982, 0x6d7670, 0xe8);
+    patchBranch(0x433982, 0x6d7670, 0xe8);
     f.patch(0x433987, "\x5e\xc3");
     f.patch(0x42a670, "\x8b\x44\x24\x04\x8b\x00\x3d\x00\x00\x00\x3f\x0f\x93\xc0\x0f\xb6\xc0\xc2\x0c\x00");
-    damageCellBranch(0x6d7670, @intFromPtr(&native_pack_pose_commit_input), 0xe9);
+    patchBranch(0x6d7670, @intFromPtr(&native_pack_pose_commit_input), 0xe9);
     f.patch(0x6d7677, "\x89\x51\x38\x89\xd0\xc2\x04\x00");
 
     const run: *const fn (usize, usize) callconv(.c) u32 = @ptrFromInt(0x433950);
@@ -2142,11 +2142,65 @@ fn zilloThrowSeed() void {
     check(@src(), !finish() and word(0xe637b4, 0) == 35246 and state.clonewars_native_tick_failure[3] == 4);
 }
 
+const HandoffFixture = struct {
+    var scheduler: usize = 0;
+    var requests: u32 = 0;
+    var updates: u32 = 0;
+    var resident = false;
+    fn loaded(owner: usize, id: u32) callconv(.{ .x86_thiscall = .{} }) u8 {
+        check(@src(), owner == scheduler and id == 362);
+        return @intFromBool(resident);
+    }
+    fn request(owner: usize, id: u32, name: usize) callconv(.{ .x86_thiscall = .{} }) u8 {
+        check(@src(), owner == scheduler and id == 362 and name == 0xae4988);
+        requests += 1;
+        return 1;
+    }
+    fn poll(owner: usize) callconv(.{ .x86_thiscall = .{} }) u8 {
+        check(@src(), owner == scheduler and requests > updates);
+        return 0;
+    }
+    fn update(owner: usize, dispatch_jobs: u32) callconv(.{ .x86_thiscall = .{} }) void {
+        check(@src(), owner == scheduler and dispatch_jobs == 1 and word(0xfb4b74, 0) == 0);
+        updates += 1;
+    }
+};
+
+fn hubHandoff() void {
+    frame.level = 3;
+    begin(true);
+    check(@src(), state.hubHandoffReady(362, 0) == 0 and finish());
+    begin(false);
+    check(@src(), state.hubHandoffReady(362, 1) == 0 and finish());
+    next(true);
+    check(@src(), state.hubHandoffReady(362, 1) == 1 and finish());
+    begin(false);
+    check(@src(), state.hubHandoffReady(362, 1) == 1 and finish());
+    const hub = addr(buffer(0x21a4));
+    put(0xe90520, 0, hub);
+    put(0xfb4a20, 0, buffer(0x238));
+    HandoffFixture.scheduler = hub + 0x1428;
+    patchBranch(0x4a0c30, addr(&HandoffFixture.loaded), 0xe9);
+    patchBranch(0x42d9a0, addr(&HandoffFixture.request), 0xe9);
+    patchBranch(0x4a0e10, addr(&HandoffFixture.poll), 0xe9);
+    patchBranch(0x4a0ea0, addr(&HandoffFixture.update), 0xe9);
+    put(0xfb4b74, 0, 0x3c888889);
+    const assets = @import("hub_assets.zig");
+    check(@src(), !assets.handoffReady(frame) and HandoffFixture.requests == 1 and HandoffFixture.updates == 1);
+    check(@src(), word(0xfb4b74, 0) == 0x3c888889 and word(0xfb4b6c, 0) == 100);
+    HandoffFixture.resident = true;
+    check(@src(), assets.handoffReady(frame) and HandoffFixture.requests == 1 and HandoffFixture.updates == 1);
+    begin(false);
+    check(@src(), state.hubHandoffReady(184, 1) == 0 and !finish());
+    begin(false);
+    check(@src(), state.hubHandoffReady(362, 0) == 0 and !finish());
+}
+
 pub fn main(init: std.process.Init) !void {
     f.open();
     defer f.close();
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    const groups = [_]*const fn () void{ decisions, tracks, rts, packs, gizmos, elapsed, zilloThrowSeed };
+    const groups = [_]*const fn () void{ decisions, tracks, rts, packs, gizmos, elapsed, zilloThrowSeed, hubHandoff };
     if (args.len > 1) {
         const selected = try std.fmt.parseInt(u32, args[1], 10);
         check(@src(), selected < groups.len);

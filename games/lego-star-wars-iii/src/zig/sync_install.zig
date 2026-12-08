@@ -43,6 +43,18 @@ fn updateRoster(map: usize) callconv(.{ .x86_thiscall = .{} }) void {
     }
     native(map);
 }
+fn hubHandoffReady(scheduler: usize, character: i32) callconv(.{ .x86_thiscall = .{} }) u8 {
+    const native: *const fn (usize, i32) callconv(.{ .x86_thiscall = .{} }) u8 = @ptrFromInt(0x4a0c30);
+    const result = native(scheduler, character);
+    const tick = @import("tick_state.zig");
+    if (tick.ready()) return tick.hubHandoffReady(character, result);
+    if (api.lan_status() == 3 and api.game_current_level() == 3) {
+        var session: @import("tag_state.zig").Session = undefined;
+        if (authority.tagSession(&session) != 0 and session.classification == 4) return 0;
+    }
+    return result;
+}
+
 fn keepMissionMapActorActive(actor: usize) callconv(.{ .x86_thiscall = .{} }) u8 {
     // The local map can close a frame before the other client. Keep its rendering
     // state from changing which players participate in the hub's collision queries.
@@ -53,12 +65,12 @@ fn keepMissionMapActorActive(actor: usize) callconv(.{ .x86_thiscall = .{} }) u8
 fn base() bool {
     if (s.base_install_state != 0) return s.base_install_state > 0;
     s.base_install_state = -1;
-    const sites = [_]usize{ 0x889fa0, 0x8889ba, 0x58f4c6, 0x58f5e7, 0x5e2a15, 0x634a95, 0x755347, 0x9c53fd, 0x9c33bf, 0x9c53f7, 0x7adc6e, 0x84a06d, 0x4e1a99, 0x4e9ac6, 0x4e1477 };
-    const originals = [_]usize{ 0x889640, 0x887ac0, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x9ab020, 0x9ab020, 0x8b0f90, 0x8a4780, 0x7b8630, 0x4e1430, 0x7e5b40, 0x4a5800 };
+    const sites = [_]usize{ 0x889fa0, 0x8889ba, 0x58f4c6, 0x58f5e7, 0x5e2a15, 0x634a95, 0x755347, 0x9c53fd, 0x9c33bf, 0x9c53f7, 0x7adc6e, 0x84a06d, 0x4e1a99, 0x4e9ac6, 0x4e1477, 0x4f09c6 };
+    const originals = [_]usize{ 0x889640, 0x887ac0, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x57b340, 0x9ab020, 0x9ab020, 0x8b0f90, 0x8a4780, 0x7b8630, 0x4e1430, 0x7e5b40, 0x4a5800, 0x4a0c30 };
     const refresh = @intFromPtr(&@import("sync_input.zig").refresh);
     const prep = @import("sync_prep.zig");
     const dispatch = @import("sync_dispatch.zig");
-    const targets = [_]usize{ @intFromPtr(&dispatch.tick), @intFromPtr(&dispatch.world), refresh, refresh, refresh, refresh, refresh, @intFromPtr(&prep.normal), @intFromPtr(&prep.prepareAlternate), @intFromPtr(&sync_actor_ai_normal_hook), @intFromPtr(&pause), @intFromPtr(&api.game_native_scene_entry), @intFromPtr(&updateMissionMap), @intFromPtr(&keepMissionMapActorActive), @intFromPtr(&updateRoster) };
+    const targets = [_]usize{ @intFromPtr(&dispatch.tick), @intFromPtr(&dispatch.world), refresh, refresh, refresh, refresh, refresh, @intFromPtr(&prep.normal), @intFromPtr(&prep.prepareAlternate), @intFromPtr(&sync_actor_ai_normal_hook), @intFromPtr(&pause), @intFromPtr(&api.game_native_scene_entry), @intFromPtr(&updateMissionMap), @intFromPtr(&keepMissionMapActorActive), @intFromPtr(&updateRoster), @intFromPtr(&hubHandoffReady) };
     var expected: [sites.len][5]u8 = undefined;
     var patches: [sites.len]hooks.Patch = undefined;
     for (sites, originals, targets, &expected, &patches) |at, original, target, *bytes, *patch| {

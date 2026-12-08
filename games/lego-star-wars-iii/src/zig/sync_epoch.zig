@@ -24,6 +24,7 @@ fn prepare(epoch: u32, level: i32, native_entry: u32) void {
     s.fault = 0;
     s.sequence = 0;
     s.expected = 0;
+    s.waiting_for_handoff_asset = false;
     s.last_published_sequence = 0;
     s.clonewars_npc_input_failure = @splat(0);
     s.clonewars_input_prep_failure = @splat(0);
@@ -55,6 +56,7 @@ pub export fn game_sync_poll_epoch(target: c_int, transitioning: c_int) c_int {
         s.interval_started = false;
         s.sequence = 0;
         s.expected = 0;
+        s.waiting_for_handoff_asset = false;
         s.last_published_sequence = 0;
     }
     if (api.lan_status() != 3) {

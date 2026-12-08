@@ -43,6 +43,7 @@ pub const Core = extern struct {
     preload_flow: p.SyncPreloadReceipt,
 };
 pub const PrepGate = extern struct { actor: usize, generation: u32, blocked: c_int, cohort: Token };
+pub var waiting_for_handoff_asset = false;
 pub var working = std.mem.zeroes(p.SyncFrame);
 pub var sequence: u32 = 0;
 pub var expected: u32 = 0;

@@ -76,6 +76,7 @@ fn angle(bits: u32) bool {
     return value >= -32768 and value <= 32768;
 }
 pub fn gateValid(gate: p.SyncTickGate) bool {
+    if (gate.site == s.HUB_HANDOFF_READY) return gate.value < 600 * 2;
     if (gate.site == s.SDK_SPAWN) return gate.value < 600;
     if (gate.site > s.SDK_SPAWN and gate.site < s.SDK_SPAWN_RESULT) {
         if (!finite(gate.value)) return false;

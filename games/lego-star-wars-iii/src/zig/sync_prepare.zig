@@ -196,14 +196,18 @@ fn prepare(owner: *s.owner.Scope, nonce: u32, packet: usize, receiver: usize, re
         s.working.engine_delta = load(f32, packet + 8);
         s.working.engine_mode = load(u32, receiver + 0xe30);
     } else {
-        if (api.lan_receive_frame(&s.working) == 0) {
+        if (!s.waiting_for_handoff_asset and api.lan_receive_frame(&s.working) == 0) {
             s.clonewars_coherent_waits[1] +%= 1;
             return 2;
         }
-        if (api.sync_epoch_apply(&s.interval, level, s.working.epoch, s.working.level, s.working.sequence) <= 0) {
+        var next_interval = s.interval;
+        if (api.sync_epoch_apply(&next_interval, level, s.working.epoch, s.working.level, s.working.sequence) <= 0) {
             s.fault = 4;
             return 2;
         }
+        s.waiting_for_handoff_asset = !api.handoffAssetsReady(&s.working);
+        if (s.waiting_for_handoff_asset) return 2;
+        s.interval = next_interval;
         s.expected = s.working.sequence;
         s.interval_started = true;
         if (load(u32, receiver + 0xe30) != s.working.engine_mode) {

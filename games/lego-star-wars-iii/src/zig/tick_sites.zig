@@ -1,3 +1,4 @@
+pub const HUB_HANDOFF_READY: u32 = 0x4f09c6;
 pub const SDK_SPAWN: u32 = 0x30000000;
 pub const SDK_SPAWN_RESULT: u32 = SDK_SPAWN + 4;
 pub const SDK_VETO: u32 = SDK_SPAWN + 5;

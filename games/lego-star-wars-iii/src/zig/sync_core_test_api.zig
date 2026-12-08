@@ -20,6 +20,10 @@ var devices: [3][0x200]u8 align(16) = undefined;
 pub var generations: [3]u32 = .{ 19, 20, 21 };
 pub var saved_frame: ?*s.p.SyncFrame = null;
 pub var received = false;
+pub var handoff_ready = true;
+pub fn handoffAssetsReady(_: *const s.p.SyncFrame) bool {
+    return handoff_ready;
+}
 pub var sent: u32 = 0;
 pub var acknowledged: u32 = 0;
 pub var aborted: u32 = 0;

@@ -1,4 +1,5 @@
 pub const cadence_abort_frame = @import("cadence_input.zig").cadence_abort_frame;
+pub const handoffAssetsReady = @import("hub_assets.zig").handoffReady;
 pub const cadence_begin = @import("cadence_input.zig").cadence_begin;
 pub const cadence_bind_cohort = @import("cadence_input.zig").cadence_bind_cohort;
 pub const cadence_finish = @import("cadence_input.zig").cadence_finish;

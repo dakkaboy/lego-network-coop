@@ -81,7 +81,14 @@ pub fn main() void {
         s.store([3]f32, a.actorAt(i) + 0xe2c, .{ 99, 99, 99 });
     }
     fx = original;
-    check(@src(), enter(&fx) == 1);
+    a.handoff_ready = false;
+    check(@src(), enter(&fx) == 2 and a.received and s.waiting_for_handoff_asset);
+    check(@src(), s.interval.sequence == 1 and s.expected == 1 and a.acknowledged == 0);
+    close(0, false);
+    check(@src(), enter(&fx) == 2 and s.waiting_for_handoff_asset);
+    close(0, false);
+    a.handoff_ready = true;
+    check(@src(), enter(&fx) == 1 and !s.waiting_for_handoff_asset);
     check(@src(), numeric.read(&fx).cw == a.saved_frame.?.numeric_cw);
     check(@src(), body(0) == 1);
     check(@src(), a.observed[2][0] == 16 and a.observed[2][1] == 32);

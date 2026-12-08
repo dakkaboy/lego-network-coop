@@ -44,6 +44,31 @@ pub fn ready(receipt: *const Receipt) bool {
         missing = true;
     }
     if (!missing) return true;
+    advance(scheduler);
+    return false;
+}
+
+pub fn handoffReady(frame: *const @import("protocol.zig").SyncFrame) bool {
+    if (frame.level != 3) return true;
+    for (frame.tick_gates[0..frame.tick_gate_count]) |gate| {
+        if (gate.site != @import("tick_sites.zig").HUB_HANDOFF_READY or gate.value & 1 == 0) continue;
+        const hub = win.load(usize, 0xe90520);
+        const world = win.load(usize, 0xfb4a20);
+        if (!win.accessible(hub, 0x21a4, true) or !win.accessible(world, 0x238, false)) return false;
+        const scheduler = hub + 0x1428;
+        const character = gate.value >> 1;
+        const loaded: *const fn (usize, u32) callconv(.{ .x86_thiscall = .{} }) u8 = @ptrFromInt(0x4a0c30);
+        if (loaded(scheduler, character) != 0) continue;
+        // The hub requests this model immediately before its native handoff check.
+        const request: Request = @ptrFromInt(0x42d9a0);
+        _ = request(scheduler, character, 0xae4988);
+        advance(scheduler);
+        return false;
+    }
+    return true;
+}
+
+fn advance(scheduler: usize) void {
     // Process asset readiness without advancing the synchronized world.
     const poll: Poll = @ptrFromInt(0x4a0e10);
     const update: Update = @ptrFromInt(0x4a0ea0);
@@ -52,5 +77,4 @@ pub fn ready(receipt: *const Receipt) bool {
     win.store(u32, 0xfb4b74, 0);
     defer win.store(u32, 0xfb4b74, delta);
     update(scheduler, 1);
-    return false;
 }

@@ -111,6 +111,23 @@ pub export fn native_tick_decision(at: u32, local: u32) u32 {
 }
 pub const decision = native_tick_decision;
 
+pub fn hubHandoffReady(character: i32, local: u8) u8 {
+    if (!ready() or frame.?.level != 3) return local;
+    const at = site.HUB_HANDOFF_READY;
+    if (character < 0 or character >= 600) {
+        fail(4, at, clock(), firstExpected());
+        return 0;
+    }
+    const id: u32 = @intCast(character);
+    const value = decision(at, (id << 1) | @intFromBool(local != 0));
+    if (failed) return 0;
+    if (value >> 1 != id or (value & 1 != 0 and local == 0)) {
+        fail(4, at, clock(), null);
+        return 0;
+    }
+    return @intCast(value & 1);
+}
+
 pub fn sdkVeto(identity: u64, callback: *const fn (?*anyopaque) callconv(.c) c_int, context: ?*anyopaque) c_int {
     if (!ready()) return 0;
     sdk_hook_ordinal += 1;
