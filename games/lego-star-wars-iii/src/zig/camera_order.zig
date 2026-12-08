@@ -6,7 +6,7 @@ const equal = @import("validation.zig").equal;
 pub export const camera_order_default_mxcsr: u32 = 0x1f80;
 pub threadlocal var depth: u32 = 0;
 threadlocal var nested = false;
-pub const Family = extern struct { views: [2]usize, targets: [2]usize, backgrounds: [2]usize, children: [2]usize, context: usize };
+pub const Family = extern struct { views: [2]usize, view_slots: [2]usize, targets: [2]usize, backgrounds: [2]usize, children: [2]usize, context: usize };
 pub var prepared_parent: usize = 0;
 pub var prepared_role: i32 = -1;
 pub var prepared_logical: i32 = -1;
@@ -34,10 +34,23 @@ comptime {
 pub fn family(parent: usize, out: *Family) bool {
     if (!s.readable(parent, 0x1420) or parent != s.currentManager() or load(usize, parent) != 0xc3e248) return false;
     const slots = load([4]usize, parent + 0xf24);
-    if (slots[0] == 0 or slots[1] == 0 or slots[0] == slots[1]) return false;
+    var count: usize = 0;
+    var background_count: usize = 0;
+    out.backgrounds = .{ 0, 0 };
     var roles: u32 = 0;
-    for (0..2) |i| {
-        const view = slots[i];
+    for (slots, 0..) |view, slot| {
+        if (view == 0) continue;
+        if (!s.readable(view, 4)) return false;
+        if (load(usize, view) == 0xc3e21c) {
+            if (background_count == 2) return false;
+            out.backgrounds[background_count] = view;
+            background_count += 1;
+            continue;
+        }
+        if (count == 2) return false;
+        const i = count;
+        out.view_slots[i] = slot;
+        count += 1;
         if (!s.readable(view, 0xb4) or load(usize, view) != 0xc3dc94 or load(u32, view + 0x2c) != 1 or load(usize, view + 0xb0) != parent) return false;
         const role = load(i16, view + 0xac);
         if (role < 0 or role > 1 or roles & (@as(u32, 1) << @intCast(role)) != 0) return false;
@@ -50,7 +63,6 @@ pub fn family(parent: usize, out: *Family) bool {
     if (roles != 3) return false;
     out.context = 0;
     for (0..2) |i| {
-        out.backgrounds[i] = slots[i + 2];
         out.children[i] = load(usize, out.views[i] + 0x28);
     }
     if (out.backgrounds[0] == 0 and out.backgrounds[1] == 0) return out.children[0] == 0 and out.children[1] == 0;
@@ -70,8 +82,8 @@ fn restoreLive(scope: *const Scope) bool {
     const parent = scope.parent;
     const f = &scope.family;
     if (parent != s.currentManager() or !s.readable(parent, 0x1420) or load(usize, parent) != 0xc3e248) return false;
-    const slots = load([2]usize, parent + 0xf24);
-    if (slots[0] != f.views[1] or slots[1] != f.views[0]) return false;
+    const slots = load([4]usize, parent + 0xf24);
+    if (slots[f.view_slots[0]] != f.views[1] or slots[f.view_slots[1]] != f.views[0]) return false;
     for (f.views, f.targets) |view, target| if (!s.readable(view, 0xb4) or load(usize, view) != 0xc3dc94 or load(usize, view + 0xb0) != parent or load(usize, view + 0xa8) != target or !s.readable(target, 0x48) or load(usize, target) != 0xc3db4c or load(usize, target + 0x44) != parent) return false;
     return true;
 }
@@ -108,7 +120,7 @@ pub export fn camera_order_enter(bridge: *Bridge) void {
     const copy_resolved_view = s.clonewars_camera_fullclip & 16 != 0;
     const selected_first = load(i16, f.views[0] + 0xac) == selected;
     if (copy_resolved_view != selected_first) {
-        store([2]usize, parent + 0xf24, .{ f.views[1], f.views[0] });
+        for (f.view_slots, 0..) |slot, i| store(usize, parent + 0xf24 + slot * 4, f.views[1 - i]);
         scope.swapped = 1;
         s.clonewars_camera_native_order_debug[0] +%= 1;
     }
@@ -134,7 +146,7 @@ pub export fn camera_order_leave(bridge: *Bridge, unwound: c_int) void {
     if (scope.swapped != 0) {
         restored = restoreLive(@alignCast(scope));
         if (restored) {
-            store([2]usize, scope.parent + 0xf24, scope.family.views);
+            for (scope.family.view_slots, scope.family.views) |slot, view| store(usize, scope.parent + 0xf24 + slot * 4, view);
             s.clonewars_camera_native_order_debug[2] +%= 1;
         } else s.clonewars_camera_native_order_debug[3] +%= 1;
     }

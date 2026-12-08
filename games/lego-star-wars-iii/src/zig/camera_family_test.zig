@@ -272,6 +272,17 @@ pub fn main() void {
     };
     roleBindings();
     var bridge: order.Bridge align(16) = undefined;
+    for (0..2) |role| {
+        prepare(2);
+        const interleaved = [4]usize{ views[0], backgrounds[0], views[1], backgrounds[1] };
+        store([4]usize, parent + 0xf24, interleaved);
+        s.camera_select(@intCast(role));
+        enter(&bridge);
+        check(@src(), scope(&bridge).admitted != 0 and load(usize, parent + 0xf24) == views[role]);
+        check(@src(), load(usize, parent + 0xf28) == backgrounds[0] and load(usize, parent + 0xf30) == backgrounds[1]);
+        order.camera_order_leave(&bridge, 0);
+        check(@src(), std.mem.eql(usize, &load([4]usize, parent + 0xf24), &interleaved));
+    }
     for (0..3) |extra| for (0..2) |role| {
         prepare(extra);
         s.camera_select(@intCast(role));
